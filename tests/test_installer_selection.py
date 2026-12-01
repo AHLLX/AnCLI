@@ -103,8 +103,10 @@ def test_incomplete_choose_repair_keeps_existing_files(tmp_path):
 def test_confirmed_clean_reopens_install_choice(tmp_path):
     initial = {'profile': 'minimal', 'install_mode': 'installed', 'network_mode': 'manual', 'proxy_url': 'http://example.test:8080'}
     output, config = run_selection(tmp_path, initial, [UP, UP, DOWN], rootfs=True)
-    assert '清理将删除容器' in output and '重新选择安装方式' in output
+    assert '清理将删除容器' in output and '正在清除旧容器、已安装工具与配置' in output and '重新选择安装方式' in output
     assert '选择容器安装方式' in output and config['install_mode'] == 'deferred'
+    assert '> 已选 [1/2] 现在安装容器' in output
+    assert '返回上一步' not in output
     assert not (tmp_path / 'ancli/rootfs/personal').exists()
     assert config['network_mode'] == 'system'
 
@@ -161,3 +163,11 @@ def test_profile_back_returns_to_setup_mode(tmp_path):
     assert '> 已选 [5/5] 返回上一级' in output
     assert '返回容器安装方式选择' in output
     assert config == initial
+
+
+def test_fresh_or_cleaned_setup_mode_omits_keep_data_back_option(tmp_path):
+    output, config = run_selection(tmp_path, None, [UP, UP, DOWN])
+    assert '返回上一步' not in output
+    assert '> 已选 [1/2] 现在安装容器' in output
+    assert '> 已选 [2/2] 稍后在 WebUI 安装' in output
+    assert config['install_mode'] == 'deferred'

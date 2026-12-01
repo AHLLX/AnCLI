@@ -211,6 +211,7 @@ ancli_clean_for_reinstall() {
         ui_print "$(installer_text '>> 容器仍在运行，已取消清理；请关闭容器进程后重试。' '>> The container is still running; cleanup cancelled. Stop its processes and retry.')"
         return 1
     fi
+    ui_print "$(installer_text '>> 正在清除旧容器、已安装工具与配置，请稍候...' '>> Cleaning old container, installed tools, and configuration, please wait...')"
     # Remove only wrappers referencing AnCLI's own directory.
     for _clean_bin in /data/adb/ksu/bin /data/adb/ap/bin; do
         [ -d "$_clean_bin" ] || continue
@@ -287,10 +288,12 @@ if [ ! -f "$ROOTFS/bin/bash" ]; then
     _mode_index=1
     while :; do
         _mode_clear_index=0
-        _mode_back_index=3
+        _mode_back_index=0
+        _mode_max=2
         if [ "$_config_exists" = true ]; then
             _mode_clear_index=3
             _mode_back_index=4
+            _mode_max=4
         fi
         ui_print ""
         ui_print "--------------------------------"
@@ -299,30 +302,40 @@ if [ ! -f "$ROOTFS/bin/bash" ]; then
         ui_print "$(installer_text '2. 稍后在 WebUI 安装' '2. Install later in WebUI')"
         if [ "$_config_exists" = true ]; then
             ui_print "$(installer_text '3. 清除容器与已有配置' '3. Clear the container and saved configuration')"
+            ui_print "${_mode_back_index}. $(installer_text '返回上一步（保留数据并停止刷入）' 'Back (keep data and stop flashing)')"
         fi
-        ui_print "${_mode_back_index}. $(installer_text '返回上一步（保留数据并停止刷入）' 'Back (keep data and stop flashing)')"
         ui_print "$(installer_text '音量上：切换  |  音量下：确认' 'Volume Up: next  |  Volume Down: select')"
-        ui_print "$(installer_text '20 秒无操作：保留配置并稍后安装' 'No input for 20 seconds: keep configuration and defer installation.')"
+        if [ "$_config_exists" = true ]; then
+            ui_print "$(installer_text '20 秒无操作：保留配置并稍后安装' 'No input for 20 seconds: keep configuration and defer installation.')"
+        else
+            ui_print "$(installer_text '20 秒无操作：默认稍后在 WebUI 安装' 'No input for 20 seconds: defer installation to WebUI.')"
+        fi
         ui_print "--------------------------------"
         case "$_mode_index" in
             1) _mode_label=$(installer_text '现在安装容器' 'Install now') ;;
             2) _mode_label=$(installer_text '稍后在 WebUI 安装' 'Install later in WebUI') ;;
             3)
-                if [ "$_config_exists" = true ]; then _mode_label=$(installer_text '清除容器与已有配置' 'Clear container and saved configuration'); else _mode_label=$(installer_text '返回上一步（保留数据并停止刷入）' 'Back (keep data and stop flashing)'); fi
+                if [ "$_config_exists" = true ]; then _mode_label=$(installer_text '清除容器与已有配置' 'Clear container and saved configuration'); else _mode_index=1; _mode_label=$(installer_text '现在安装容器' 'Install now'); fi
                 ;;
-            4) _mode_label=$(installer_text '返回上一步（保留数据并停止刷入）' 'Back (keep data and stop flashing)') ;;
+            4)
+                if [ "$_config_exists" = true ]; then _mode_label=$(installer_text '返回上一步（保留数据并停止刷入）' 'Back (keep data and stop flashing)'); else _mode_index=1; _mode_label=$(installer_text '现在安装容器' 'Install now'); fi
+                ;;
             *) _mode_index=1; _mode_label=$(installer_text '现在安装容器' 'Install now') ;;
         esac
-        ui_print "$(installer_text '> 已选' '> Selected') [$_mode_index/$_mode_back_index] $_mode_label"
+        ui_print "$(installer_text '> 已选' '> Selected') [$_mode_index/$_mode_max] $_mode_label"
         if [ ! -x /system/bin/getevent ] || ! read_container_key; then
-            ui_print "$(installer_text '>> 未检测到选择，保留配置并稍后在 WebUI 安装。' '>> No selection; keeping configuration and deferring to WebUI.')"
+            if [ "$_config_exists" = true ]; then
+                ui_print "$(installer_text '>> 未检测到选择，保留配置并稍后在 WebUI 安装。' '>> No selection; keeping configuration and deferring to WebUI.')"
+            else
+                ui_print "$(installer_text '>> 未检测到选择，将稍后在 WebUI 安装。' '>> No selection; deferring installation to WebUI.')"
+            fi
             _container_mode="deferred"
             break
         fi
         case "$_key_result" in
             *KEY_VOLUMEUP*)
                 _mode_index=$((_mode_index + 1))
-                [ "$_mode_index" -gt "$_mode_back_index" ] && _mode_index=1
+                [ "$_mode_index" -gt "$_mode_max" ] && _mode_index=1
                 ;;
             *KEY_VOLUMEDOWN*)
                 if [ "$_mode_index" -eq 1 ]; then
@@ -351,12 +364,16 @@ if [ ! -f "$ROOTFS/bin/bash" ]; then
                     else
                         ui_print "$(installer_text '>> 未确认清除，保留现有配置。' '>> Clearing was not confirmed; existing configuration was kept.')"
                     fi
-                elif [ "$_mode_index" -eq "$_mode_back_index" ]; then
+                elif [ "$_mode_back_index" -gt 0 ] && [ "$_mode_index" -eq "$_mode_back_index" ]; then
                     installer_abort '已返回上一步，保留现有配置并停止刷入。' 'Returned to the previous step; existing configuration was kept and flashing stopped.'
                 fi
                 ;;
             *)
-                ui_print "$(installer_text '>> 未选择，保留配置并稍后在 WebUI 安装。' '>> No selection; keeping configuration and deferring to WebUI.')"
+                if [ "$_config_exists" = true ]; then
+                    ui_print "$(installer_text '>> 未选择，保留配置并稍后在 WebUI 安装。' '>> No selection; keeping configuration and deferring to WebUI.')"
+                else
+                    ui_print "$(installer_text '>> 未选择，将稍后在 WebUI 安装。' '>> No selection; deferring installation to WebUI.')"
+                fi
                 _container_mode="deferred"
                 break
                 ;;
