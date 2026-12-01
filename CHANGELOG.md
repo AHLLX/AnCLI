@@ -1,8 +1,8 @@
-## v1.2.674-beta
+## v1.2.675-beta
 
 ### 修复 ARM64 PRoot 静态二进制 PT_TLS 对齐不足问题
 
-- 修复 CI 使用 Android NDK r27 静态链接 `proot` 时 `.tdata` 仅按 8 字节对齐，导致在 Android ARM64 Bionic 上启动即报错 `executable's TLS segment is underaligned: alignment is 8 (skew 0), needs to be at least 64 for ARM64 Bionic` 并以 `134 (Aborted)` 退出的严重问题：在 `scripts/build_proot_ci.sh` 中注入 64 字节对齐的 `__thread` 段守卫（`-Wl,-u,ancli_bionic_tls_keep`），并在编译后对 `arm64` 与 `x86_64` `proot` 二进制自动校验 `PT_TLS` `p_align >= 64` 与 `skew == 0`。
+- 修复 CI 使用 Android NDK r27 静态链接 `proot` 时 `.tdata` 仅按 8 字节对齐，导致在 Android ARM64 Bionic 上启动即报错 `executable's TLS segment is underaligned: alignment is 8 (skew 0), needs to be at least 64 for ARM64 Bionic` 并以 `134 (Aborted)` 退出的严重问题：在 `scripts/build_proot_ci.sh` 中以 `-fno-emulated-tls -ftls-model=local-exec` 注入 64 字节对齐的真实 ELF TLS 段守卫，并在编译后对 `arm64` 与 `x86_64` `proot` 二进制自动校验 `PT_TLS` `p_align >= 64` 与 `skew == 0`。
 
 ## v1.2.673-beta
 

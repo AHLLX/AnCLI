@@ -126,8 +126,9 @@ EOF
     cat > "$stage/talloc/tls_align.c" <<'EOF'
 #ifdef __ANDROID__
 /* Android Bionic static TLS init requires PT_TLS alignment >= 64 on ARM64
- * (and >= 32 on ARM). Static NDK libc.a only aligns .tdata to 8 bytes, causing
- * ld.lld to emit PT_TLS p_align = 8 and Bionic to abort with
+ * (and >= 32 on ARM). Static NDK libc.a only aligns .tdata to 8 bytes, and
+ * android24-clang defaults to -femulated-tls, so without -fno-emulated-tls
+ * ld.lld emits PT_TLS p_align = 8 and Bionic aborts at runtime with
  * "executable's TLS segment is underaligned". */
 __attribute__((aligned(64), used))
 __thread unsigned char ancli_bionic_tls_align_guard[64] = { 1 };
@@ -137,7 +138,7 @@ const void *ancli_bionic_tls_keep(void) {
 }
 #endif
 EOF
-    "$cc" -O2 -c "$stage/talloc/tls_align.c" -o "$stage/talloc/tls_align.o"
+    "$cc" -O2 -fno-emulated-tls -ftls-model=local-exec -c "$stage/talloc/tls_align.c" -o "$stage/talloc/tls_align.o"
     "$ar" rcs "$stage/talloc/libtalloc.a" "$stage/talloc/talloc.o" "$stage/talloc/tls_align.o"
 
     make -C "$stage/proot" -j"$(nproc)" \
@@ -153,7 +154,7 @@ EOF
         PYTHON_CONFIG=/bin/false \
         SWIG=/bin/false \
         CFLAGS="-O2 -I$TALLOC_SRC -I$stage/proot -D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -Wno-error" \
-        LDFLAGS="-Wl,-u,ancli_bionic_tls_keep -L$stage/talloc -ltalloc -static" \
+        LDFLAGS="-Wl,-u,ancli_bionic_tls_keep $stage/talloc/tls_align.o -L$stage/talloc -ltalloc -static" \
         proot
 
     "$strip_bin" "$stage/proot/proot" || true
