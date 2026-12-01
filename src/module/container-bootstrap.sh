@@ -673,19 +673,31 @@ ensure_proot_deployed() {
 
     if [ "$needs_deploy" -eq 1 ]; then
         say ">> 部署 $host_arch PRoot 执行引擎..."
+        _bootstrap_install_runtime_file() {
+            _bs_src="$1"
+            _bs_dst="$2"
+            _bs_tmp="${_bs_dst}.new.$$"
+            cp -f "$_bs_src" "$_bs_tmp" 2>/dev/null && chmod 755 "$_bs_tmp" 2>/dev/null && mv -f "$_bs_tmp" "$_bs_dst" 2>/dev/null || {
+                rm -f "$_bs_tmp" 2>/dev/null || true
+                return 1
+            }
+        }
         if [ "$host_arch" = "x86_64" ]; then
             if [ -f "$MODULE_DIR/bin/x86_64/proot" ]; then
-                cp -f "$MODULE_DIR/bin/x86_64/proot" "$BIN_DIR/proot" 2>/dev/null || true
-                cp -f "$MODULE_DIR/bin/x86_64/loader"* "$BIN_DIR/" 2>/dev/null || true
+                _bootstrap_install_runtime_file "$MODULE_DIR/bin/x86_64/proot" "$BIN_DIR/proot" || true
+                for _loader in "$MODULE_DIR"/bin/x86_64/loader*; do
+                    [ -f "$_loader" ] || continue
+                    _bootstrap_install_runtime_file "$_loader" "$BIN_DIR/${_loader##*/}" || true
+                done
             elif [ -f "$MODULE_DIR/bin/proot" ]; then
-                cp -f "$MODULE_DIR/bin/proot" "$BIN_DIR/proot" 2>/dev/null || true
+                _bootstrap_install_runtime_file "$MODULE_DIR/bin/proot" "$BIN_DIR/proot" || true
             fi
             chmod 755 "$BIN_DIR/proot" "$BIN_DIR/loader"* 2>/dev/null || true
         else
             if [ -f "$MODULE_DIR/bin/arm64/proot" ]; then
-                cp -f "$MODULE_DIR/bin/arm64/proot" "$BIN_DIR/proot" 2>/dev/null || true
+                _bootstrap_install_runtime_file "$MODULE_DIR/bin/arm64/proot" "$BIN_DIR/proot" || true
             elif [ -f "$MODULE_DIR/bin/proot" ]; then
-                cp -f "$MODULE_DIR/bin/proot" "$BIN_DIR/proot" 2>/dev/null || true
+                _bootstrap_install_runtime_file "$MODULE_DIR/bin/proot" "$BIN_DIR/proot" || true
             fi
             chmod 755 "$BIN_DIR/proot" 2>/dev/null || true
         fi

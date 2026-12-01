@@ -6,10 +6,13 @@ Welcome, fellow AI Assistant. If you are reading this, you have been tasked with
 AnCLI is a unified, systemless environment manager and plugin-based installer designed to bring full Linux command-line tools (like Node.js, Go, or Python-based AI agents) to rooted Android devices.
 Because Android uses the Bionic C library, native Linux binaries often crash. AnCLI solves this by using `proot` to run a pure Ubuntu `glibc` base system transparently on Android.
 
-## 当前交接（2026-11-26，v1.2.671）
+## 当前交接（2026-12-01，v1.2.672-beta）
 
-- 当前源码/正式版模块包为 `v1.2.671`、`versionCode=82`，`update.json` 已同步指向 `v1.2.671`。模块更新检查与 ZIP 下载由 Android 宿主执行，Ubuntu rootfs 删除后仍可检查和更新；下载包校验 ZIP 结构、根目录 module.prop、版本和 versionCode。
-- 已修复 `install-network.sh` 与 `container-bootstrap.sh` 的代理网络检测：流式 `awk` 判定 `ANCLI_VPN` 避免 `ARG_MAX` 溢出；`network-test` 先初始化代理变量再通过 HTTPS `curl`（经 `$_ancli_proxy` 或直连）并发探测 Google/Cloudflare/Baidu/QQ，解决 HTTP 代理和 Fake-IP TUN 下 ICMP `ping` 恒失败的误判；WebUI `closeWelcomeGuide()` 在关闭首次使用指南后会接续显示未配置的 Agent 全局记忆弹窗。
+- 当前源码与测试版模块包为 `v1.2.672-beta`、`versionCode=83`；`update.json` 仍保持指向稳定版 `v1.2.671`（`versionCode=82`），待测试验证后再发布正式版同步。
+- 修复容器内 wrapper 递归锁死问题：`generate_proot_wrapper()` 与 `src/module/system/bin/ancli` 的容器重入保护分支在 `ANCLI_IN_CONTAINER=1` 或 `PROOT_TMP_DIR` 非空时若找不到可执行的目标二进制（或 `ancli-core.py` / `python3`），强制输出诊断并 `exit 126` 失败退出，不再穿透进入嵌套 PRoot；`ancli repair` 会恢复容器 bin 目录与已安装工具（含容器内软链接目标）的 `0755` 可执行权限，`ancli doctor --json` 新增 `installed_executables` 诊断项。
+- 修复 `agy` 在 PRoot 内执行 `run_command` 的两类失败：`scripts/build_proot_ci.sh` 在编译 `proot v5.4.0` 时为 `sysnums-arm64.h` 与 `sysnums-arm.h` 补齐 `[ 439 ] = PR_faccessat2`，解决 Go `os/exec.LookPath("bash")` 调用 `faccessat2(..., AT_EACCESS)` 在 PRoot 下报错 `executable file not found in $PATH`；同时安装、更新与 `ancli repair` 会在未显式配置时自动向 `/root/.gemini/antigravity-cli/settings.json` 写入 `"enableTerminalSandbox": false`（不覆盖用户显式设置与损坏 JSON），避免 PRoot 下触发 Linux User Namespace `invalid argument`。`container-bootstrap.sh` 与 `service.sh` 同步改为原子替换（临时文件 + `chmod` + `mv -f`）更新 `proot` 引擎。
+- 模块更新检查与 ZIP 下载由 Android 宿主执行，Ubuntu rootfs 删除后仍可检查和更新；下载包校验 ZIP 结构、根目录 module.prop、版本和 versionCode。
+- 已修复 `install-network.sh` 与 `container-bootstrap.sh` 的代理网络检测：流式 `awk` 判定 `ANCLI_VPN` 避免 `ARG_MAX` 溢出；`network-test` 先初始化代理变量再通过 HTTPS `curl`（经 `$_ancli_proxy` 或直连）并发探测 Google/Cloudflare/Baidu/QQ；WebUI `closeWelcomeGuide()` 在关闭首次使用指南后会接续显示未配置的 Agent 全局记忆弹窗。
 - 已恢复 `ancli` 与已安装工具包装器的双路径动态注入：安装、更新、`ancli repair`、刷入（`customize.sh`）与开机（`service.sh`）会先删除旧文件再同步写入 `/data/local/tmp/ancli/bin/`、`$MODPATH/system/bin/` 以及存在的 `/data/adb/ksu/bin/` 与 `/data/adb/ap/bin/`；始终不写 `/system/bin`，也保持禁用宿主假 `/system/bin/bash` 覆盖。
 - `agy` 已切至 `manifest_archive` 安装与更新机制，由 Python 标准库强制 HTTP/1.1 下载、重试退避、`.part` `Range` 断点续传并校验 SHA-512 与 `tar.gz` 成员后原子安装，同时严格遵守 `proxy_mode`（`direct` 不切换未知代理）与 `NO_PROXY`。
 - 保持单一 `proot-ubuntu` 后端。容器内提供原生 `/usr/local/bin/ancli`，宿主机入口通过 `$MODPATH/system/bin/`、`/data/adb/{ksu,ap}/bin/` 与 `/data/local/tmp/ancli/bin/` 提供；`bin/proot` 由 GitHub Actions CI（`scripts/build_proot_ci.sh`）从上游 `proot v5.4.0` 源码编译打入，仓库不存放预编译二进制。

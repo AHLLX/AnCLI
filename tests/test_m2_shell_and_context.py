@@ -1019,3 +1019,116 @@ def test_dsh_web_control_start_preserves_escaped_default_cwd(tmp_path):
     assert "-w" in args and args[args.index("-w") + 1] == tricky_cwd
     assert f"PWD={tricky_cwd}" in args
     assert (ancli_dir / ".dsh-web.task").read_text(encoding="utf-8").strip() == task_id
+
+
+def test_wrapper_and_ancli_reentry_guard_fail_fast_without_nested_proot(tmp_path, monkeypatch):
+    core = _load_core()
+    ancli_dir = tmp_path / "ancli"
+    rootfs = ancli_dir / "rootfs"
+    guest_root = tmp_path / "guest_view"
+    mod_dir = tmp_path / "mod"
+    ksu_bin = tmp_path / "ksu"
+    ap_bin = tmp_path / "ap"
+    for d in (
+        ancli_dir / "bin",
+        rootfs,
+        guest_root / "usr" / "local" / "bin",
+        guest_root / "usr" / "bin",
+        guest_root / "bin",
+        guest_root / "root" / ".local" / "bin",
+        mod_dir / "system" / "bin",
+        ksu_bin,
+        ap_bin,
+    ):
+        d.mkdir(parents=True, exist_ok=True)
+
+    proot_sentinel = tmp_path / "proot_was_invoked"
+    proot_mock = ancli_dir / "bin" / "proot"
+    proot_mock.write_text(
+        f'#!/bin/sh\necho invoked > "{posix(proot_sentinel)}"\nexit 99\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    proot_mock.chmod(0o755)
+    (ancli_dir / "bin" / "ancli_env.sh").write_text("", encoding="utf-8", newline="\n")
+
+    monkeypatch.setattr(core, "ANCLI_DIR", str(ancli_dir))
+    monkeypatch.setattr(core, "ROOTFS", str(rootfs))
+    monkeypatch.setattr(core, "MOD_DIR", str(mod_dir))
+    monkeypatch.setattr(core, "KSU_BIN", str(ksu_bin))
+    monkeypatch.setattr(core, "AP_BIN", str(ap_bin))
+    monkeypatch.setattr(core, "SECRETS_DIR", str(tmp_path / "secrets"))
+    core.generate_proot_wrapper("dsh", {}, [])
+
+    non_exec_dsh = guest_root / "usr" / "local" / "bin" / "dsh"
+    non_exec_dsh.write_text("non-executable-shim-without-shebang\n", encoding="utf-8", newline="\n")
+    non_exec_dsh.chmod(0o644)
+
+    # On Windows Git Bash, `[ -x file ]` can return true even without +x in some configs;
+    # enforce strict `-x` false for our non-exec fixture so both POSIX & MSYS test the fail-fast branch.
+    nx_guard = (
+        f'[() {{\n'
+        f'  case "${{1:-}}:${{2:-}}" in "-x:{posix(guest_root)}/usr/local/bin/dsh") return 1 ;; esac\n'
+        f'  builtin [ "$@"\n'
+        f'}}\n'
+    )
+    wrapper_raw = (ancli_dir / "bin" / "dsh").read_text(encoding="utf-8")
+    wrapper_test = tmp_path / "dsh_reentry_test.sh"
+    wrapper_patched = (
+        wrapper_raw
+        .replace("#!/system/bin/sh", "#!/bin/sh\n" + nx_guard, 1)
+        .replace(str(ancli_dir), posix(ancli_dir))
+        .replace(str(rootfs), posix(rootfs))
+        .replace('"/usr/local/bin/dsh"', f'"{posix(guest_root)}/usr/local/bin/dsh"')
+        .replace('"/usr/bin/dsh"', f'"{posix(guest_root)}/usr/bin/dsh"')
+        .replace('"/bin/dsh"', f'"{posix(guest_root)}/bin/dsh"')
+        .replace('"/root/.local/bin/dsh"', f'"{posix(guest_root)}/root/.local/bin/dsh"')
+    )
+    wrapper_test.write_text(wrapper_patched, encoding="utf-8", newline="\n")
+    wrapper_test.chmod(0o755)
+
+    env = dict(os.environ)
+    env["ANCLI_IN_CONTAINER"] = "1"
+    env.pop("PROOT_TMP_DIR", None)
+    r_fail = run_bash(f'"{posix(wrapper_test)}" --version', env)
+    assert r_fail.returncode == 126
+    assert "already inside container, but guest 'dsh' is missing or not executable (+x)" in r_fail.stderr
+    assert not proot_sentinel.exists(), "nested proot must never be invoked when ANCLI_IN_CONTAINER=1"
+
+    # Also test PROOT_TMP_DIR trigger and fallback to /root/.local/bin/dsh
+    env2 = dict(os.environ)
+    env2.pop("ANCLI_IN_CONTAINER", None)
+    env2["PROOT_TMP_DIR"] = "/tmp"
+    local_dsh = guest_root / "root" / ".local" / "bin" / "dsh"
+    local_dsh.write_text('#!/bin/sh\necho "LOCAL_DSH:$*"\n', encoding="utf-8", newline="\n")
+    local_dsh.chmod(0o755)
+    r_local = run_bash(f'"{posix(wrapper_test)}" web --no-open', env2)
+    assert r_local.returncode == 0, r_local.stderr
+    assert "LOCAL_DSH:web --no-open" in r_local.stdout
+    assert not proot_sentinel.exists()
+
+    # Verify host `ancli` wrapper also fails fast (exit 126) instead of launching proot if ancli-core.py is missing.
+    sys_ancli_raw = (ROOT / "src/module/system/bin/ancli").read_text(encoding="utf-8")
+    sys_ancli_test = tmp_path / "sys_ancli_guard_test.sh"
+    sys_ancli_test.write_text(
+        sys_ancli_raw
+        .replace("#!/system/bin/sh", "#!/bin/sh", 1)
+        .replace("/data/local/tmp/ancli", posix(ancli_dir)),
+        encoding="utf-8",
+        newline="\n",
+    )
+    sys_ancli_test.chmod(0o755)
+    r_ancli_missing = run_bash(f'"{posix(sys_ancli_test)}" status --json', env)
+    assert r_ancli_missing.returncode == 126
+    assert "already inside container" in r_ancli_missing.stderr
+    assert not proot_sentinel.exists()
+
+    # Verify build_proot_ci.sh awk patch injects [ 439 ] = PR_faccessat2 cleanly on sample headers.
+    sample_arm64 = tmp_path / "sysnums-arm64.h"
+    sample_arm64.write_text("\t[ 276 ] = PR_renameat2,\n\t[ 291 ] = PR_statx,\n};\n", encoding="utf-8", newline="\n")
+    r_patch = run_bash(
+        f'''awk '/^}};$/ {{ print "\\t[ 439 ] = PR_faccessat2," }} {{ print }}' "{posix(sample_arm64)}" > "{posix(sample_arm64)}.tmp" && mv -f "{posix(sample_arm64)}.tmp" "{posix(sample_arm64)}" && grep -Eq '\\[[[:space:]]*439[[:space:]]*\\][[:space:]]*=[[:space:]]*PR_faccessat2' "{posix(sample_arm64)}"''',
+        dict(os.environ),
+    )
+    assert r_patch.returncode == 0, r_patch.stderr
+    assert "[ 439 ] = PR_faccessat2," in sample_arm64.read_text(encoding="utf-8")

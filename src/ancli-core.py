@@ -50,8 +50,8 @@ MOD_DIR = "/data/adb/modules/ancli"
 KSU_BIN = "/data/adb/ksu/bin"
 AP_BIN  = "/data/adb/ap/bin"
 
-VERSION = "1.2.671"
-VERSION_CODE = 82
+VERSION = "1.2.672-beta"
+VERSION_CODE = 83
 
 # 2026-11-13: 应用目录随模块固化打包；官方版本检查直接读取各应用自身的 `latest` 字段，
 # 不再从网络拉取第二份 AnCLI 注册表。
@@ -87,6 +87,7 @@ PROBE_TIMEOUT  = 20                       # 单次 `version_cmd` 版本探针超
 
 # 容器内命令执行安全白名单前缀（管道安装脚本使用 `env` 注入变量后再调用 `bash`）
 ALLOWED_CMD_PREFIXES = ("pip ", "npm ", "apt-get ", "apt ", "curl ", "rm ", "agy ", "bash ", "sh ", "env ")
+GUEST_BIN_DIRS = ("/usr/local/bin", "/usr/bin", "/bin", "/root/.local/bin")
 
 # ---------------------------------------------------------------------------
 # 全局配置与多语言支持 (Configuration & Multi-language Support)
@@ -1432,7 +1433,13 @@ if [ "$ANCLI_IN_CONTAINER" = "1" ] || [ -n "$PROOT_TMP_DIR" ]; then
         exec "/usr/local/bin/{executable}" {codex_no_daemon}"$@"
     elif [ -x "/usr/bin/{executable}" ]; then
         exec "/usr/bin/{executable}" {codex_no_daemon}"$@"
+    elif [ -x "/bin/{executable}" ]; then
+        exec "/bin/{executable}" {codex_no_daemon}"$@"
+    elif [ -x "/root/.local/bin/{executable}" ]; then
+        exec "/root/.local/bin/{executable}" {codex_no_daemon}"$@"
     fi
+    echo "[AnCLI] error: already inside container, but guest '{executable}' is missing or not executable (+x)" >&2
+    exit 126
 fi
 
 # 1. Load centralized proxy & environment variables
@@ -2035,6 +2042,121 @@ def _fix_config_permissions():
             # Use numeric UID 2000 (Android shell) for reliability
             os.system(f"chown -R 2000:2000 {full_path} 2>/dev/null")
             os.system(f"chmod -R u+rwX,go-rwx {full_path} 2>/dev/null")
+
+
+def _resolve_guest_path(path, max_hops=8):
+    """Resolve symlinks inside ROOTFS without escaping to the host filesystem."""
+    root_abs = os.path.abspath(ROOTFS)
+    cur = os.path.abspath(path)
+    for _ in range(max_hops):
+        try:
+            if os.path.commonpath([root_abs, cur]) != root_abs:
+                return None
+        except ValueError:
+            return None
+        if not os.path.islink(cur):
+            return cur
+        try:
+            target = os.readlink(cur)
+        except OSError:
+            return None
+        if target.startswith("/"):
+            cur = os.path.abspath(os.path.join(root_abs, target.lstrip("/")))
+        else:
+            cur = os.path.abspath(os.path.join(os.path.dirname(cur), target))
+    return None
+
+
+def _guest_binary_status(exec_name):
+    """Inspect guest PATH dirs for `exec_name`, following ROOTFS symlinks safely."""
+    for bin_dir in GUEST_BIN_DIRS:
+        candidate = f"{ROOTFS}{bin_dir}/{exec_name}"
+        if not os.path.lexists(candidate):
+            continue
+        resolved = _resolve_guest_path(candidate)
+        if not resolved or not os.path.isfile(resolved):
+            continue
+        try:
+            mode = os.stat(resolved).st_mode
+        except OSError:
+            mode = 0
+        return {
+            "executable": exec_name,
+            "path": f"{bin_dir}/{exec_name}",
+            "present": True,
+            "executable_bit": bool(mode & 0o111),
+        }
+    return {
+        "executable": exec_name,
+        "path": None,
+        "present": False,
+        "executable_bit": False,
+    }
+
+
+def _agy_is_present():
+    """Return True when agy is recorded in installed.json or present in ROOTFS."""
+    installed = load_installed()
+    if isinstance(installed, dict) and "agy" in installed:
+        return True
+    if _binary_exists("agy"):
+        return True
+    return bool(ROOTFS and os.path.isdir(os.path.join(ROOTFS, "root", ".gemini", "antigravity-cli")))
+
+
+def _ensure_agy_cli_settings(verbose=False):
+    """Default agy terminal sandbox to disabled under Android PRoot.
+
+    PRoot lacks CLONE_NEWUSER/seccomp namespace isolation, while agy's exebox
+    availability probe reads /proc sysctls only and wrongly considers user
+    namespaces enabled. Setting `enableTerminalSandbox: false` avoids the
+    failed sandboxed launch unless the user explicitly configured the key.
+    """
+    if not ROOTFS or not os.path.isdir(ROOTFS):
+        return False
+    if not _agy_is_present():
+        return False
+    settings_dir = os.path.join(ROOTFS, "root", ".gemini", "antigravity-cli")
+    settings_path = os.path.join(settings_dir, "settings.json")
+    data = {}
+    if os.path.lexists(settings_path):
+        try:
+            with open(settings_path, "r", encoding="utf-8") as fh:
+                loaded = json.load(fh)
+            if not isinstance(loaded, dict):
+                return False
+            data = loaded
+        except Exception as e:
+            if verbose:
+                print(f"\033[93m[!] Keeping existing agy settings untouched ({settings_path}): {e}\033[0m")
+            return False
+        if "enableTerminalSandbox" in data:
+            return False
+
+    data["enableTerminalSandbox"] = False
+    tmp_path = f"{settings_path}.ancli.tmp"
+    try:
+        os.makedirs(settings_dir, exist_ok=True)
+        if os.path.lexists(tmp_path):
+            os.remove(tmp_path)
+        with open(tmp_path, "w", encoding="utf-8", newline="\n") as fh:
+            json.dump(data, fh, indent=2, ensure_ascii=False)
+            fh.write("\n")
+        os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, settings_path)
+        if verbose:
+            print("\033[92m[OK] Configured agy PRoot default: enableTerminalSandbox=false.\033[0m")
+        return True
+    except OSError as e:
+        if verbose:
+            print(f"\033[93m[!] Could not update agy settings ({settings_path}): {e}\033[0m")
+        return False
+    finally:
+        if os.path.lexists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
 
 
 # Shared skill root read by mimo, agy, grok, dsh and opencode (verified from each
@@ -2774,6 +2896,7 @@ def repair_env(registry):
         print(f"\033[91m[X] Failed to create hosts template: {e}\033[0m")
 
     # 2. Fix auth config directory permissions (key fix for agy re-launch failures)
+    _ensure_agy_cli_settings(verbose=True)
     print("\033[96m[*] Repairing auth credential directory permissions...\033[0m")
     _fix_config_permissions()
     print("\033[92m[OK] Auth config folder permissions and ownership restored.\033[0m")
@@ -2808,23 +2931,24 @@ def repair_env(registry):
         # Fix binary installation directories. Avoid `chmod -R` here: it would
         # strip setuid bits (e.g. /bin/su, /usr/bin/sudo) inside the rootfs.
         # Instead fix the directories themselves plus each installed tool binary.
-        installed_bins = set()
-        for bin_dir in ["/usr/local/bin", "/usr/bin", "/bin"]:
+        for bin_dir in GUEST_BIN_DIRS:
             full_bin = f"{ROOTFS}{bin_dir}"
             if os.path.isdir(full_bin):
                 os.chmod(full_bin, 0o755)
-                try:
-                    for entry in os.listdir(full_bin):
-                        installed_bins.add(os.path.join(full_bin, entry))
-                except OSError:
-                    pass
         installed = load_installed()
         for app_id, info in installed.items():
             exec_name = info.get('executable', app_id)
-            # The executable may live in any PATH dir of the container
-            for candidate in installed_bins:
-                if os.path.basename(candidate) == exec_name and os.path.isfile(candidate):
-                    os.chmod(candidate, 0o755)
+            repaired = False
+            for bin_dir in GUEST_BIN_DIRS:
+                candidate = f"{ROOTFS}{bin_dir}/{exec_name}"
+                if not os.path.lexists(candidate):
+                    continue
+                target = _resolve_guest_path(candidate) if os.path.islink(candidate) else candidate
+                if target and os.path.isfile(target):
+                    os.chmod(target, 0o755)
+                    repaired = True
+            if not repaired:
+                print(f"\033[93m[!] Guest executable '{exec_name}' for {app_id} is missing or broken in container PATH dirs.\033[0m")
         print("\033[92m[OK] Key binary executable permissions restored (0755).\033[0m")
     except Exception as e:
         print(f"\033[91m[X] Failed to restore binary permissions: {e}\033[0m")
@@ -3315,6 +3439,8 @@ def _install_proot_common(app_id, app, registry=None):
     final_entry = dict(installed[app_id])
     _mutate_installed(lambda db: db.__setitem__(app_id, final_entry))
     # Fix permissions immediately so the tool is usable without a reboot.
+    if app_id == "agy" or app.get("executable") == "agy":
+        _ensure_agy_cli_settings(verbose=False)
     _fix_config_permissions()
     setup_skill_dirs(verbose=False)
     # Refresh the summary only after recording a successful installation.
@@ -3954,6 +4080,8 @@ def update_app(app_id, registry):
     updated_entry = dict(installed[app_id])
     _mutate_installed(lambda db: db.__setitem__(app_id, updated_entry))
     setup_runtime_context(verbose=False, refresh=True)
+    if app_id == "agy" or app.get("executable") == "agy":
+        _ensure_agy_cli_settings(verbose=False)
     _fix_config_permissions()
     if _should_patch_web_cookie(app, app_id):
         # npm just replaced the packaged files: re-apply the Android cookie & OAuth popup patches.
@@ -4121,9 +4249,7 @@ def _stdout_to_stderr():
 
 def _binary_exists(exec_name):
     """Check whether a tool's binary exists inside the container."""
-    return (os.path.exists(f"{ROOTFS}/usr/local/bin/{exec_name}") or
-            os.path.exists(f"{ROOTFS}/usr/bin/{exec_name}") or
-            os.path.exists(f"{ROOTFS}/root/.local/bin/{exec_name}"))
+    return bool(_guest_binary_status(exec_name)["present"])
 
 
 def _first_version(text):
@@ -4962,6 +5088,10 @@ def doctor_json():
             "paths": paths,
             "commands": commands,
             "installed_apps": sorted(installed.keys()),
+            "installed_executables": {
+                app_id: _guest_binary_status((info or {}).get("executable", app_id))
+                for app_id, info in sorted(installed.items())
+            },
             "configured_env_names": sorted({
                 key
                 for info in installed.values()

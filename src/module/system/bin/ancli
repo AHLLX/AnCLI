@@ -6,7 +6,11 @@
 # ============================================================
 # 0. 容器重入守卫：若已在 PRoot 容器内被误调，直接直通执行 python3 ancli-core.py，严禁嵌套启动 PRoot
 if [ "$ANCLI_IN_CONTAINER" = "1" ] || [ -n "$PROOT_TMP_DIR" ]; then
-    exec /usr/bin/env python3 /data/local/tmp/ancli/bin/ancli-core.py "$@"
+    if [ -f "/data/local/tmp/ancli/bin/ancli-core.py" ] && command -v python3 >/dev/null 2>&1; then
+        exec python3 /data/local/tmp/ancli/bin/ancli-core.py "$@"
+    fi
+    echo "[AnCLI] error: already inside container, but python3 or /data/local/tmp/ancli/bin/ancli-core.py is unavailable" >&2
+    exit 126
 fi
 
 . /data/local/tmp/ancli/bin/ancli_env.sh 2>/dev/null || true

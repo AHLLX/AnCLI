@@ -1,3 +1,12 @@
+## v1.2.672-beta
+
+### 修复容器内 wrapper 递归锁死与 agy 命令执行失败
+
+- 修复工具 wrapper 与 `ancli` 入口的容器重入保护逻辑：当处于 `ANCLI_IN_CONTAINER=1` 或 `PROOT_TMP_DIR` 非空环境且容器内目标可执行文件（如被第三方覆盖失去 `+x` 权限的 `/usr/local/bin/dsh`）或 `ancli-core.py` / `python3` 缺失时，立即输出诊断并 `exit 126` 退出，严禁穿透执行 `proot` 触发嵌套 PRoot 锁死。
+- 增强 `ancli repair` 与 `ancli doctor --json`：自动修复 `/usr/local/bin` 等容器 bin 目录及已安装工具（含容器内软链接目标）的 `0755` 可执行权限，并在 `installed_executables` 中报告容器入口与可执行权限状态。
+- 修复 `agy` 在 PRoot 环境下执行 `run_command` 的兼容问题：在 `scripts/build_proot_ci.sh` 中为 `proot v5.4.0` 的 `sysnums-arm64.h` 与 `sysnums-arm.h` 补齐 `[ 439 ] = PR_faccessat2`，解决 Go `os/exec.LookPath("bash")` 调用 `faccessat2(..., AT_EACCESS)` 失败导致的 `exec: "bash": executable file not found in $PATH`；并在引导与开机同步脚本（`container-bootstrap.sh`、`service.sh`）中使用原子替换升级 `proot`。
+- 安装、更新与 `ancli repair` 在检测到 `agy` 且用户未显式配置时，自动为 `/root/.gemini/antigravity-cli/settings.json` 写入 `"enableTerminalSandbox": false`（并同步补充至全局运行时上下文），规避 PRoot 下 Linux User Namespace 沙箱触发的 `invalid argument`。
+
 ## v1.2.671
 
 ### 修复网络代理 HTTPS 连通探测、VPN 检测与 WebUI 首启弹窗衔接

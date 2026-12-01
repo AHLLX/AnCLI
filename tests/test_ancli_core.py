@@ -3207,3 +3207,150 @@ class TestManifestArchiveDownloader:
         assert (ksu_bin / "agy").exists()
         assert (ap_bin / "agy").exists()
         assert core.load_installed()["agy"]["installed_version"] == "1.5.18"
+        agy_cfg = rootfs / "root" / ".gemini" / "antigravity-cli" / "settings.json"
+        assert agy_cfg.exists()
+        assert json.loads(agy_cfg.read_text(encoding="utf-8"))["enableTerminalSandbox"] is False
+
+
+class TestWrapperFailFastAndPRootFaccessat2:
+    def _setup(self, tmp_path, monkeypatch):
+        ancli_dir = tmp_path / "ancli"
+        rootfs = ancli_dir / "rootfs"
+        mod_dir = tmp_path / "mod"
+        ksu_bin = tmp_path / "ksu"
+        ap_bin = tmp_path / "ap"
+        for d in (
+            ancli_dir / "bin",
+            rootfs / "usr" / "local" / "bin",
+            rootfs / "usr" / "bin",
+            rootfs / "bin",
+            rootfs / "root" / ".local" / "bin",
+            mod_dir / "system" / "bin",
+            ksu_bin,
+            ap_bin,
+        ):
+            d.mkdir(parents=True, exist_ok=True)
+        monkeypatch.setattr(core, "ANCLI_DIR", str(ancli_dir))
+        monkeypatch.setattr(core, "ROOTFS", str(rootfs))
+        monkeypatch.setattr(core, "MOD_DIR", str(mod_dir))
+        monkeypatch.setattr(core, "KSU_BIN", str(ksu_bin))
+        monkeypatch.setattr(core, "AP_BIN", str(ap_bin))
+        monkeypatch.setattr(core, "SECRETS_DIR", str(tmp_path / "secrets"))
+        monkeypatch.setattr(core, "INSTALLED_FILE", str(ancli_dir / "installed.json"))
+        return ancli_dir, rootfs, mod_dir, ksu_bin, ap_bin
+
+    def test_wrapper_reentry_guard_includes_fail_fast_and_local_bin(self, tmp_path, monkeypatch):
+        ancli_dir, *_ = self._setup(tmp_path, monkeypatch)
+        core.generate_proot_wrapper("dsh", {}, [])
+        wrapper = (ancli_dir / "bin" / "dsh").read_text(encoding="utf-8")
+        assert 'elif [ -x "/bin/dsh" ]; then' in wrapper
+        assert 'elif [ -x "/root/.local/bin/dsh" ]; then' in wrapper
+        assert 'echo "[AnCLI] error: already inside container, but guest \'dsh\' is missing or not executable (+x)" >&2' in wrapper
+        assert "    exit 126\nfi" in wrapper
+        # Keep container PATH order compatibility while guaranteeing no nested proot fallthrough.
+        assert "/data/adb/ksu/bin:/data/adb/ap/bin" in wrapper.split("PATH=")[1].split()[0]
+
+    def test_repair_env_restores_local_bin_and_doctor_reports_executable_bit(self, tmp_path, monkeypatch, capsys):
+        ancli_dir, rootfs, _mod_dir, _ksu_bin, _ap_bin = self._setup(tmp_path, monkeypatch)
+        dsh_bin = rootfs / "usr" / "local" / "bin" / "dsh"
+        local_tool = rootfs / "root" / ".local" / "bin" / "uvtool"
+        dsh_bin.write_text("// patched shim without +x\n", encoding="utf-8")
+        local_tool.write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
+        os.chmod(dsh_bin, 0o644)
+        os.chmod(local_tool, 0o644)
+        core.save_installed({
+            "dsh": {"name": "DeepSeek CLI", "executable": "dsh", "installed_version": "0.2.2-rc.5"},
+            "uvtool": {"name": "Local Tool", "executable": "uvtool", "installed_version": "1.0.0"},
+        })
+
+        # Doctor inspects st_mode execute bit (simulate non-exec on Windows where chmod(0o644) keeps +x heuristic off).
+        orig_stat = core.os.stat
+        fake_mode_overrides = {os.path.abspath(str(dsh_bin)): 0o100644}
+
+        class _StatWrap:
+            def __init__(self, st, mode):
+                self._st = st
+                self.st_mode = mode
+
+            def __getattr__(self, item):
+                return getattr(self._st, item)
+
+        def mocked_stat(p, *a, **kw):
+            st = orig_stat(p, *a, **kw)
+            ov = fake_mode_overrides.get(os.path.abspath(str(p)))
+            return _StatWrap(st, ov) if ov is not None else st
+
+        monkeypatch.setattr(core.os, "stat", mocked_stat)
+        core.doctor_json()
+        doc = json.loads(capsys.readouterr().out)
+        assert doc["installed_executables"]["dsh"]["present"] is True
+        assert doc["installed_executables"]["dsh"]["path"] == "/usr/local/bin/dsh"
+        assert doc["installed_executables"]["dsh"]["executable_bit"] is False
+        assert doc["installed_executables"]["uvtool"]["path"] == "/root/.local/bin/uvtool"
+
+        # Now run repair_env and verify 0o755 is restored on both /usr/local/bin/dsh and /root/.local/bin/uvtool.
+        chmod_calls = []
+        orig_chmod = core.os.chmod
+
+        def tracking_chmod(p, m):
+            chmod_calls.append((os.path.abspath(str(p)), m))
+            return orig_chmod(p, m)
+
+        monkeypatch.setattr(core.os, "chmod", tracking_chmod)
+        monkeypatch.setattr(core, "_deploy_xdg_open", lambda: None)
+        monkeypatch.setattr(core, "_deploy_guest_ancli", lambda verbose=True: True)
+        monkeypatch.setattr(core, "patch_dsh_web_cookie", lambda verbose=True: [])
+        monkeypatch.setattr(core, "patch_dsh_web_oauth_popup", lambda verbose=True: [])
+        monkeypatch.setattr(core, "_fix_config_permissions", lambda: None)
+        monkeypatch.setattr(core, "setup_skill_dirs", lambda verbose=False: {})
+        monkeypatch.setattr(core, "setup_runtime_context", lambda verbose=False, refresh=True: {})
+        monkeypatch.setattr(core, "ensure_android_data", lambda verbose=False: True)
+        monkeypatch.setattr(core, "_deploy_agy_host_bash_compat", lambda verbose=False: [])
+        monkeypatch.setattr(core, "_write_resolv_conf", lambda: None)
+
+        core.repair_env({"apps": {}})
+        capsys.readouterr()
+        assert (os.path.abspath(str(dsh_bin)), 0o755) in chmod_calls
+        assert (os.path.abspath(str(local_tool)), 0o755) in chmod_calls
+        assert 'exit 126' in (ancli_dir / "bin" / "dsh").read_text(encoding="utf-8")
+
+    def test_ensure_agy_cli_settings_creates_merges_and_preserves_explicit(self, tmp_path, monkeypatch):
+        ancli_dir, rootfs, *_ = self._setup(tmp_path, monkeypatch)
+        settings_path = rootfs / "root" / ".gemini" / "antigravity-cli" / "settings.json"
+
+        # No-op when agy is neither installed nor present.
+        assert core._ensure_agy_cli_settings() is False
+        assert not settings_path.exists()
+
+        # When agy is installed, writes {"enableTerminalSandbox": false}.
+        core.save_installed({"agy": {"name": "Antigravity CLI", "executable": "agy", "installed_version": "1.5.21"}})
+        assert core._ensure_agy_cli_settings() is True
+        assert json.loads(settings_path.read_text(encoding="utf-8")) == {"enableTerminalSandbox": False}
+
+        # Merging into existing settings preserves user keys and sets enableTerminalSandbox if absent.
+        settings_path.write_text('{"model": "gemini-3", "verbose": true}\n', encoding="utf-8")
+        assert core._ensure_agy_cli_settings() is True
+        merged = json.loads(settings_path.read_text(encoding="utf-8"))
+        assert merged == {"model": "gemini-3", "verbose": True, "enableTerminalSandbox": False}
+
+        # Explicit user value (including true) is never overwritten.
+        settings_path.write_text('{"enableTerminalSandbox": true, "model": "gemini-3"}\n', encoding="utf-8")
+        assert core._ensure_agy_cli_settings() is False
+        assert json.loads(settings_path.read_text(encoding="utf-8"))["enableTerminalSandbox"] is True
+
+        # Malformed JSON is left untouched safely.
+        settings_path.write_text("{broken json", encoding="utf-8")
+        assert core._ensure_agy_cli_settings() is False
+        assert settings_path.read_text(encoding="utf-8") == "{broken json"
+
+    def test_proot_build_script_and_sync_scripts_patch_faccessat2(self):
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        ci_script = open(os.path.join(repo_root, "scripts", "build_proot_ci.sh"), encoding="utf-8").read()
+        bootstrap_script = open(os.path.join(repo_root, "src", "module", "container-bootstrap.sh"), encoding="utf-8").read()
+        service_script = open(os.path.join(repo_root, "src", "module", "service.sh"), encoding="utf-8").read()
+
+        assert "sysnums-arm64.h" in ci_script
+        assert "sysnums-arm.h" in ci_script
+        assert "[ 439 ] = PR_faccessat2," in ci_script
+        assert "_bootstrap_install_runtime_file" in bootstrap_script
+        assert "_service_sync_binary" in service_script

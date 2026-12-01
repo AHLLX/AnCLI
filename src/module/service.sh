@@ -90,7 +90,37 @@ if [ -d "$ROOTFS/etc" ]; then
     fi
 fi
 
-# 2. 确保 proot 可执行权限（防止被手机管家/清理工具重置）
+# 2. 同步模块内附带的 PRoot 二进制并确保可执行权限（避免更新前运行态占用或被清理工具重置）
+_service_sync_binary() {
+    _sb_src="$1"
+    _sb_dst="$2"
+    [ -f "$_sb_src" ] || return 0
+    if [ -f "$_sb_dst" ] && command -v cmp >/dev/null 2>&1 && cmp -s "$_sb_src" "$_sb_dst" 2>/dev/null; then
+        chmod 755 "$_sb_dst" 2>/dev/null || true
+        return 0
+    fi
+    _sb_tmp="${_sb_dst}.new.$$"
+    if cp -f "$_sb_src" "$_sb_tmp" 2>/dev/null && chmod 755 "$_sb_tmp" 2>/dev/null && mv -f "$_sb_tmp" "$_sb_dst" 2>/dev/null; then
+        return 0
+    fi
+    rm -f "$_sb_tmp" 2>/dev/null || true
+}
+_service_arch=""
+case "$(uname -m 2>/dev/null)" in
+    x86_64|amd64) _service_arch="x86_64" ;;
+    aarch64|arm64) _service_arch="arm64" ;;
+esac
+if [ -n "$_service_arch" ] && [ -f "$MODULE_DIR/bin/$_service_arch/proot" ]; then
+    _service_sync_binary "$MODULE_DIR/bin/$_service_arch/proot" "$ANCLI_DIR/bin/proot"
+    if [ "$_service_arch" = "x86_64" ]; then
+        for _loader in "$MODULE_DIR"/bin/x86_64/loader*; do
+            [ -f "$_loader" ] || continue
+            _service_sync_binary "$_loader" "$ANCLI_DIR/bin/${_loader##*/}"
+        done
+    fi
+elif [ -f "$MODULE_DIR/bin/proot" ]; then
+    _service_sync_binary "$MODULE_DIR/bin/proot" "$ANCLI_DIR/bin/proot"
+fi
 [ -f "$ANCLI_DIR/bin/proot" ] && chmod 755 "$ANCLI_DIR/bin/proot"
 
 # 3. 确保 ancli-core.py 可执行权限

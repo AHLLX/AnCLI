@@ -26,6 +26,22 @@ echo "$PROOT_SHA256  $WORK_DIR/proot.tar.gz" | sha256sum --check --status
 tar -xzf "$WORK_DIR/proot.tar.gz" -C "$WORK_DIR"
 PROOT_SRC="$WORK_DIR/proot-5.4.0"
 
+# Map Linux syscall 439 (faccessat2) on ARM64/ARM: upstream proot v5.4.0 already
+# implements PR_faccessat2 translation in enter.c/seccomp.c and x86_64/x32 tables,
+# but omitted [ 439 ] = PR_faccessat2 in sysnums-arm64.h and sysnums-arm.h.
+# Without this mapping, Go (exec.LookPath) / glibc faccessat2(AT_EACCESS) runs
+# untranslated against host Android root and fails with ENOENT for /usr/local/bin/bash.
+for _sysnums in "$PROOT_SRC/src/syscall/sysnums-arm64.h" "$PROOT_SRC/src/syscall/sysnums-arm.h"; do
+    if ! grep -q 'PR_faccessat2' "$_sysnums"; then
+        awk '/^\};$/ { print "\t[ 439 ] = PR_faccessat2," } { print }' "$_sysnums" > "$_sysnums.tmp"
+        mv -f "$_sysnums.tmp" "$_sysnums"
+    fi
+    grep -Eq '\[[[:space:]]*439[[:space:]]*\][[:space:]]*=[[:space:]]*PR_faccessat2' "$_sysnums" || {
+        echo "[X] Failed to patch PR_faccessat2 into $_sysnums" >&2
+        exit 1
+    }
+done
+
 # Fetch talloc 2.4.2 from upstream samba-team/samba GitHub tag (commit-pinned).
 TALLOC_COMMIT="f28966c1638806a5af1fa4e451b668af638491ce"
 git clone --depth 1 --branch talloc-2.4.2 --filter=blob:none --sparse \
