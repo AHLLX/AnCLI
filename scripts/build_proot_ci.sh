@@ -122,7 +122,23 @@ build_arch() {
 EOF
     "$cc" -O2 -D__STDC_WANT_LIB_EXT1__=1 -I"$TALLOC_SRC" -I"$REPLACE_SRC" -I"$stage/talloc" -include "$stage/talloc/config.h" \
         -c "$TALLOC_SRC/talloc.c" -o "$stage/talloc/talloc.o"
-    "$ar" rcs "$stage/talloc/libtalloc.a" "$stage/talloc/talloc.o"
+
+    cat > "$stage/talloc/tls_align.c" <<'EOF'
+#ifdef __ANDROID__
+/* Android Bionic static TLS init requires PT_TLS alignment >= 64 on ARM64
+ * (and >= 32 on ARM). Static NDK libc.a only aligns .tdata to 8 bytes, causing
+ * ld.lld to emit PT_TLS p_align = 8 and Bionic to abort with
+ * "executable's TLS segment is underaligned". */
+__attribute__((aligned(64), used))
+__thread unsigned char ancli_bionic_tls_align_guard[64] = { 1 };
+
+const void *ancli_bionic_tls_keep(void) {
+    return (const void *)ancli_bionic_tls_align_guard;
+}
+#endif
+EOF
+    "$cc" -O2 -c "$stage/talloc/tls_align.c" -o "$stage/talloc/tls_align.o"
+    "$ar" rcs "$stage/talloc/libtalloc.a" "$stage/talloc/talloc.o" "$stage/talloc/tls_align.o"
 
     make -C "$stage/proot" -j"$(nproc)" \
         V=1 \
@@ -137,10 +153,31 @@ EOF
         PYTHON_CONFIG=/bin/false \
         SWIG=/bin/false \
         CFLAGS="-O2 -I$TALLOC_SRC -I$stage/proot -D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -Wno-error" \
-        LDFLAGS="-L$stage/talloc -ltalloc -static" \
+        LDFLAGS="-Wl,-u,ancli_bionic_tls_keep -L$stage/talloc -ltalloc -static" \
         proot
 
     "$strip_bin" "$stage/proot/proot" || true
+    python3 - "$stage/proot/proot" "$arch" <<'PY'
+import struct, sys
+
+path, arch = sys.argv[1], sys.argv[2]
+data = open(path, "rb").read()
+assert data[:4] == b"\x7fELF" and data[4] == 2, f"{path}: expected 64-bit ELF"
+e_phoff = struct.unpack_from("<Q", data, 32)[0]
+e_phentsize, e_phnum = struct.unpack_from("<HH", data, 54)
+tls_headers = []
+for i in range(e_phnum):
+    off = e_phoff + i * e_phentsize
+    p_type, p_flags, p_offset, p_vaddr, p_paddr, p_filesz, p_memsz, p_align = struct.unpack_from("<IIQQQQQQ", data, off)
+    if p_type == 7:  # PT_TLS
+        tls_headers.append((p_vaddr, p_offset, p_filesz, p_memsz, p_align))
+for p_vaddr, p_offset, p_filesz, p_memsz, p_align in tls_headers:
+    assert p_align >= 64, f"{arch} {path}: PT_TLS align={p_align} < 64 (Bionic abort)"
+    assert p_vaddr % p_align == 0, f"{arch} {path}: PT_TLS skew vaddr={hex(p_vaddr)} align={p_align}"
+    print(f"[OK] {arch} PT_TLS: vaddr={hex(p_vaddr)} filesz={p_filesz} memsz={p_memsz} align={p_align}")
+if not tls_headers:
+    print(f"[OK] {arch}: no PT_TLS segment")
+PY
     cp -f "$stage/proot/proot" "$OUT_DIR/$arch/proot"
     chmod 755 "$OUT_DIR/$arch/proot"
     if [ "$arch" = "x86_64" ]; then

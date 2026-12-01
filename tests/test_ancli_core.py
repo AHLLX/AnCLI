@@ -3352,5 +3352,7 @@ class TestWrapperFailFastAndPRootFaccessat2:
         assert "sysnums-arm64.h" in ci_script
         assert "sysnums-arm.h" in ci_script
         assert "[ 439 ] = PR_faccessat2," in ci_script
+        assert "ancli_bionic_tls_align_guard" in ci_script
+        assert "p_align >= 64" in ci_script
         assert "_bootstrap_install_runtime_file" in bootstrap_script
         assert "_service_sync_binary" in service_script
