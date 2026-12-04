@@ -5,8 +5,8 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 OUT_DIR="$ROOT_DIR/src/module/bin"
 WORK_DIR="${RUNNER_TEMP:-/tmp}/ancli-proot-build"
 
-PROOT_URL="https://github.com/proot-me/proot/archive/refs/tags/v5.4.0.tar.gz"
-PROOT_SHA256="29248aac2a7ce10c3bd5ee5602742ec33b2532310ff9cf73b79f3c133e5a5f68"
+PROOT_URL="https://github.com/proot-me/proot/archive/refs/tags/v5.5.0.tar.gz"
+PROOT_SHA256="287cfb27f58e100b0153006cb352268225bb9ad9d41d9b52ed56d01a22c13e6f"
 
 NDK_DIR="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_ROOT:-}}}"
 if [ -z "$NDK_DIR" ] && [ -d "/usr/local/lib/android/sdk/ndk" ]; then
@@ -24,13 +24,14 @@ mkdir -p "$WORK_DIR" "$OUT_DIR/arm64" "$OUT_DIR/x86_64"
 curl -fsSL "$PROOT_URL" -o "$WORK_DIR/proot.tar.gz"
 echo "$PROOT_SHA256  $WORK_DIR/proot.tar.gz" | sha256sum --check --status
 tar -xzf "$WORK_DIR/proot.tar.gz" -C "$WORK_DIR"
-PROOT_SRC="$WORK_DIR/proot-5.4.0"
+PROOT_SRC="$WORK_DIR/proot-5.5.0"
 
-# Map Linux syscall 439 (faccessat2) on ARM64/ARM: upstream proot v5.4.0 already
-# implements PR_faccessat2 translation in enter.c/seccomp.c and x86_64/x32 tables,
-# but omitted [ 439 ] = PR_faccessat2 in sysnums-arm64.h and sysnums-arm.h.
-# Without this mapping, Go (exec.LookPath) / glibc faccessat2(AT_EACCESS) runs
-# untranslated against host Android root and fails with ENOENT for /usr/local/bin/bash.
+# Map Linux syscall 439 (faccessat2) on ARM64/ARM: proot v5.5.0 implements
+# PR_clone3 (435) and PR_fchmodat2 (452), and enter.c/seccomp.c/x86_64/x32
+# already support PR_faccessat2, but sysnums-arm64.h and sysnums-arm.h still
+# omit [ 439 ] = PR_faccessat2. Without this mapping, Go (exec.LookPath) /
+# glibc faccessat2(AT_EACCESS) runs untranslated against host Android root
+# and fails with ENOENT for /usr/local/bin/bash.
 for _sysnums in "$PROOT_SRC/src/syscall/sysnums-arm64.h" "$PROOT_SRC/src/syscall/sysnums-arm.h"; do
     if ! grep -q 'PR_faccessat2' "$_sysnums"; then
         awk '/^\};$/ { print "\t[ 439 ] = PR_faccessat2," } { print }' "$_sysnums" > "$_sysnums.tmp"
@@ -38,6 +39,10 @@ for _sysnums in "$PROOT_SRC/src/syscall/sysnums-arm64.h" "$PROOT_SRC/src/syscall
     fi
     grep -Eq '\[[[:space:]]*439[[:space:]]*\][[:space:]]*=[[:space:]]*PR_faccessat2' "$_sysnums" || {
         echo "[X] Failed to patch PR_faccessat2 into $_sysnums" >&2
+        exit 1
+    }
+    grep -Eq '\[[[:space:]]*435[[:space:]]*\][[:space:]]*=[[:space:]]*PR_clone3' "$_sysnums" || {
+        echo "[X] Expected PR_clone3 in $_sysnums" >&2
         exit 1
     }
 done
@@ -63,8 +68,7 @@ build_arch() {
     local stage="$WORK_DIR/build-$arch"
     mkdir -p "$stage/talloc" "$stage/proot"
     cp -a "$PROOT_SRC/src/." "$stage/proot/"
-    sed -i 's/^HAS_SWIG :=.*/HAS_SWIG :=/' "$stage/proot/GNUmakefile"
-    sed -i 's/^HAS_PYTHON_CONFIG :=.*/HAS_PYTHON_CONFIG :=/' "$stage/proot/GNUmakefile"
+    [ -d "$PROOT_SRC/lib" ] && cp -a "$PROOT_SRC/lib" "$stage/lib"
     sed -i 's/#define HAS_LOADER_32BIT true/\/* #undef HAS_LOADER_32BIT *\//g' "$stage/proot/arch.h"
 
     cat > "$stage/talloc/config.h" <<'EOF'
@@ -141,13 +145,22 @@ EOF
     "$cc" -O2 -fno-emulated-tls -ftls-model=local-exec -c "$stage/talloc/tls_align.c" -o "$stage/talloc/tls_align.o"
     "$ar" rcs "$stage/talloc/libtalloc.a" "$stage/talloc/talloc.o" "$stage/talloc/tls_align.o"
 
+    cat > "$stage/talloc/pkg-config" <<'EOF'
+#!/bin/sh
+exit 0
+EOF
+    chmod 755 "$stage/talloc/pkg-config"
+
     make -C "$stage/proot" -j"$(nproc)" \
         V=1 \
         CC="$cc" \
         LD="$cc" \
+        LD_CMD="$TOOLCHAIN/ld.lld" \
         STRIP="$strip_bin" \
         OBJCOPY="$TOOLCHAIN/llvm-objcopy" \
         OBJDUMP="$TOOLCHAIN/llvm-objdump" \
+        PKG_CONFIG="$stage/talloc/pkg-config" \
+        WITHOUT_PYTHON=1 \
         HAS_SWIG="" \
         HAS_PYTHON_CONFIG="" \
         CHECK_PYTHON_EXTENSION="" \

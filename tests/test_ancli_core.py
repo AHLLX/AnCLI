@@ -3349,6 +3349,10 @@ class TestWrapperFailFastAndPRootFaccessat2:
         bootstrap_script = open(os.path.join(repo_root, "src", "module", "container-bootstrap.sh"), encoding="utf-8").read()
         service_script = open(os.path.join(repo_root, "src", "module", "service.sh"), encoding="utf-8").read()
 
+        assert "v5.5.0.tar.gz" in ci_script
+        assert "PR_clone3" in ci_script
+        assert "WITHOUT_PYTHON=1" in ci_script
+        assert "PKG_CONFIG=" in ci_script
         assert "sysnums-arm64.h" in ci_script
         assert "sysnums-arm.h" in ci_script
         assert "[ 439 ] = PR_faccessat2," in ci_script

@@ -1,3 +1,9 @@
+## v1.2.676-beta
+
+### 升级 PRoot 至 v5.5.0 修复 glibc 2.39 多线程堆损坏
+
+- 将 `scripts/build_proot_ci.sh` 构建的上游 PRoot 由 `v5.4.0` 升级至 `v5.5.0`（保留 ARM64/ARM `[ 439 ] = PR_faccessat2` 补丁及 `tls_align.c` 64 字节 `PT_TLS` 对齐守卫），补齐 `PR_clone3`（syscall 435）支持：解决 Ubuntu 24.04（`glibc 2.39`）在 Linux 5.15+ 内核下通过 `clone3()` 创建线程时，PRoot 未能识别 `CLONE_VM`/`CLONE_THREAD` 导致子线程复制过期 `Heap` 结构、跨线程 `brk()`/`mremap()` 状态分裂并触发 Node.js / `npm install -g @openai/codex` 崩溃（`malloc(): invalid size (unsorted)` / `double free or corruption (out)` / `SIGSEGV`）的问题。
+
 ## v1.2.675-beta
 
 ### 修复 ARM64 PRoot 静态二进制 PT_TLS 对齐不足问题
