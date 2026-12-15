@@ -1,3 +1,42 @@
+## v1.2.678
+
+### Android 容器与 dsh 插件
+
+- 安装、更新 dsh 或执行 `ancli repair` 时自动检查并补齐 pnpm，修复插件安装报 `spawn pnpm ENOENT` 和 Git 连接报 `missing config key GIT_CONFIG_KEY_0` 的问题。已有 dsh 用户升级后请执行 `ancli repair`，再重启 dsh 后端。
+- dsh Web 启动、刷新和停止会核验会话，避免误用旧登录地址或误停新会话。浏览器认证地址与脱敏日志分开保存。
+- 升级 PRoot 至 5.5.0，修复 Android 上的 TLS 对齐和多线程内存错误，改善 npm 安装与 Agent 命令执行的兼容性。
+
+### 日志、网络与更新
+
+- 新增 `ancli logs` 和 `ancli logs --failed --json`，汇总 CLI、WebUI 和模块任务。WebUI 支持按来源筛选并批量关闭，归档失败的任务可重试。
+- 修复关闭系统代理后仍沿用旧地址、并发写入丢失日志及应用更新覆盖配置的问题。
+
+## v1.2.678-beta (2026-12-15)
+
+- dsh 插件热补丁在安装、更新和修复时检查并补齐 pnpm，修复凭证过滤导致 Git 子进程收到不完整配置的问题。
+
+- 修复系统代理关闭后仍继承旧代理的问题。保留探测不可用时的限时缓存回退、手动代理、直连和本地地址绕过。
+- DSH 启动、刷新与停止使用同一受管会话。启动跟踪本次任务，旧停止请求不能停止新会话，端口占用和旧日志不再单独触发就绪。浏览器交接地址与脱敏日志分开保存。
+- Python 与宿主共用操作流水文件锁，按任务 ID 合并最终退出码并保留最近 200 条。修复失败任务重复归档、卸载误分类和宿主敏感信息输出。关闭任务及批量清理时保留归档失败项以便重试。
+- 应用更新和检查按字段合并安装记录，保留并发修改的配置。
+
+## v1.2.677-beta (2026-12-15)
+
+### 新增统一操作流水与 `ancli logs` 一键诊断
+
+- 新增 `/data/local/tmp/ancli/operations.jsonl`（滚动保留 200 条），统一持久化记录 CLI（含交互菜单）与 WebUI 的操作时间、来源、命令、耗时、退出码、结果摘要与错误行；自动脱敏 `--set`、密钥变量、URL 账密与 `?token=` 查询串，并过滤正常 `--json` 响应体避免误报。
+- 新增 `ancli logs [--json] [--failed] [--source=<id>] [--tail=N] [--lines=N] [--raw] [--clear]`：一条命令聚合输出当前环境状态、应用更新/完整性异常、操作反馈流水与现存 `.webui_*.log*` / `.ancli-uninstall-*.log*` 尾部；Ubuntu rootfs 未安装时由 `system/bin/ancli` + `container-bootstrap.sh` 宿主脚本兜底。
+- 补充 `container-bootstrap.sh`（容器安装/导入/移除/网络测试失败）与 `module-update.sh`（模块包下载校验）的宿主侧流水记录；WebUI 删除或“一键全关”任务前先调用 `archive-tasks` 归档尚未落盘或外层失败的任务日志。
+
+### 优化 WebUI 通知栏与终端日志体验
+
+- 顶部任务反馈通知（`.task-feedback`）增加来源图标、时间戳、状态高亮及可持久隐藏的 `×` 删除按钮，窄屏手机上保持操作按钮与关闭按钮单行右对齐；当更新检查已刷新成功（`lastCheck` 较新且 `check_failed === 0`）时自动消除过期的全局 `检查更新 · 失败` 通知，单应用更新检查归入各自 `app:<id>` 槽位。
+- 底部终端日志（`#taskConsole`）新增来源分类筛选条（`全部`、`AnCLI 模块` 图标及各应用图标）与「一键全关」按钮，优化非嵌套标签交互，并在展示层将 `check --app=<id> --json` 与 `check-module --json` 渲染为可读版本对比摘要。
+
+### 修复代理缓存复活导致的更新检查失败
+
+- 修复 `src/module/ancli_env.sh` 与 `src/module/service.sh` 中 `.proxy_cache` 清空或失效后仍被 `.proxy_cache_last` 复活死代理的问题。
+
 ## v1.2.676-beta
 
 ### 升级 PRoot 至 v5.5.0 修复 glibc 2.39 多线程堆损坏

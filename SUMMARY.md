@@ -4,7 +4,7 @@
 
 ## 当前基线
 
-- 当前仓库版本：`v1.2.610`，模块 `versionCode=22`；KernelSU 官方目录维护见 [`docs/KERNELSU-MAINTENANCE.md`](docs/KERNELSU-MAINTENANCE.md)。
+- 当前源码基线：`v1.2.678`（模块 `versionCode=90`，详情见 [`src/module/module.prop`](src/module/module.prop) 与 [`CHANGELOG.md`](CHANGELOG.md)）；KernelSU 官方目录维护见 [`docs/KERNELSU-MAINTENANCE.md`](docs/KERNELSU-MAINTENANCE.md)。
 - 运行后端：Android 宿主 wrapper → 单层 PRoot → Ubuntu 24.04 arm64 glibc rootfs。
 - 核心：[`src/ancli-core.py`](src/ancli-core.py)，只使用 Python 标准库。
 - registry：[`src/registry.json`](src/registry.json)，安装、卸载、版本探测和官方 latest 来源都由数据定义。
@@ -25,11 +25,12 @@ WebUI 设置窗口可视化编辑 `lang`、主题、`default_cwd`、`proxy_mode`
 | 安装状态 | `/data/local/tmp/ancli/installed.json` |
 | 密钥 | `/data/local/tmp/ancli/secrets/<tool>.env`（0600） |
 | 官方版本缓存 | `/data/local/tmp/ancli/.update_cache.json` |
+| 统一操作流水 | `/data/local/tmp/ancli/operations.jsonl`（滚动保留 200 条，`ancli logs` 读取） |
 | 默认配置 | rootfs 内 `/root/.ancli-config.json` |
 | 共享 skills | rootfs 内 `/root/.agents/skills` |
 | 默认运行时上下文模板 | `src/runtime-context/AGENTS.md`；首次探测后用 `ancli agent-init --finalize` 写回设备实测内容 |
 
-刷入时 `customize.sh` 准备 rootfs、APT 基础工具、core、registry、环境脚本和 Agent 记忆模板。安装工具时，core 在主 PRoot 中直接执行 registry 命令，生成 wrapper，记录安装状态并探测工具自身版本。模块管理器卸载默认只清理宿主动态组件；只有 `/data/local/tmp/ancli_force_purge` 存在时才删除整个 AnCLI 数据目录。
+刷入时 `customize.sh` 准备 rootfs、APT 基础工具、core、registry、环境脚本和 Agent 记忆模板。安装工具时，core 在主 PRoot 中直接执行 registry 命令，生成 wrapper，记录安装状态并探测工具自身版本。模块管理器卸载与 WebUI 彻底卸载均会清理容器、密钥、配置与宿主注入脚本；覆盖更新则保留现有容器与配置。
 
 ## Wrapper 硬约束
 
@@ -71,6 +72,7 @@ ancli agent-init --refresh
 
 - 只读状态：`ancli status --json`、`ancli list --json`。
 - 路径和能力诊断：`ancli doctor --json`。
+- 统一操作与报错日志：`ancli logs`、`ancli logs --failed --json`、`ancli logs --source=<id>`。
 - 环境修复：`ancli repair`。
 - 共享 skills：`ancli skills`，skill 内容放在 `/root/.agents/skills/<name>/SKILL.md`。
 - 官方版本：`ancli check`。

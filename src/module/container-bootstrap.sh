@@ -1494,8 +1494,213 @@ remove_current_container() {
     say "[OK] 当前 Ubuntu 容器和未完成安装检查点已删除。AnCLI 模块及代理、语言、下载站点设置已保留。"
 }
 
+# Use the same stable inode as Python's fcntl.flock across atomic renames.
+_with_op_lock() (
+    mkdir -p "$ANCLI_DIR" || exit 1
+    exec 9>>"$ANCLI_DIR/operations.jsonl.lock" || exit 1
+    flock -x 0 <&9 || exit 1
+    "$@"
+)
+
+# Drop sensitive lines in their entirety, including quoted or spaced values.
+_scrub_op() {
+    awk '{
+        if (tolower($0) ~ /--set[=[:space:]]|api[_-]?key|token|password|secret|authorization:|:\/\/[^ \/]*@/) print "<redacted>"
+        else print
+    }'
+}
+
+_store_op() {
+    if [ "${_ao_archive:-0}" = 1 ]; then
+        # Keep rich Python summaries when the final shell exit agrees.
+        if [ -f "$ANCLI_DIR/operations.jsonl" ] && awk -v id="$_ao_id" -v rc="$_ao_exit" '
+            $0 ~ ("\"id\"[[:space:]]*:[[:space:]]*\"" id "\"") &&
+            (rc == "" || $0 ~ ("\"exit_code\"[[:space:]]*:[[:space:]]*" rc "[,}]")) { found=1 }
+            END { exit !found }' "$ANCLI_DIR/operations.jsonl"; then
+            return 0
+        fi
+    fi
+    _op_tmp="$_ao_op_file.tmp.$$"
+    if [ -f "$_ao_op_file" ]; then
+        awk -v id="$_ao_id" '
+            id == "" || $0 !~ ("\"id\"[[:space:]]*:[[:space:]]*\"" id "\"") { line[n++ % 199]=$0 }
+            END { for (i=(n>199?n-199:0); i<n; i++) print line[i % 199] }
+        ' "$_ao_op_file" > "$_op_tmp" || return 1
+    else
+        : > "$_op_tmp" || return 1
+    fi
+    printf '%s\n' "$_ao_entry" >> "$_op_tmp" && mv -f "$_op_tmp" "$_ao_op_file"
+}
+
+_ancli_append_op() {
+    _ao_action="$1"
+    _ao_source="$2"
+    _ao_status="$3"
+    _ao_exit="$4"
+    _ao_summary="$5"
+    _ao_cmd="${6:-}"
+    _ao_err_src="${7:-}"
+    _ao_id="${8:-${ANCLI_TASK_ID:-}}"
+    case "$_ao_id" in *[!0-9_]*) return 1 ;; esac
+    _ao_channel="cli"
+    [ -n "$_ao_id" ] && _ao_channel="webui"
+    mkdir -p "$ANCLI_DIR" 2>/dev/null || return 1
+    _ao_op_file="$ANCLI_DIR/operations.jsonl"
+    _ao_ts=$(date +%s 2>/dev/null || echo 0)
+    _ao_errs=""
+    if [ -n "$_ao_err_src" ] && [ -f "$_ao_err_src" ]; then
+        _ao_errs=$(tail -n 120 "$_ao_err_src" 2>/dev/null | grep -E '\[X\]|\[!\]|Error|ERROR|failed|Aborted|malloc\(|timed out|curl:|Permission denied' | tail -n 6)
+    elif [ -n "$_ao_err_src" ]; then
+        _ao_errs="$_ao_err_src"
+    fi
+    _ao_cmd=$(printf '%s\n' "$_ao_cmd" | _scrub_op)
+    _ao_summary=$(printf '%s\n' "$_ao_summary" | _scrub_op)
+    _ao_errs=$(printf '%s\n' "$_ao_errs" | _scrub_op)
+    _ao_entry=$(OP_CMD="$_ao_cmd" OP_ERR="$_ao_errs" OP_SUM="$_ao_summary" awk -v ts="$_ao_ts" -v id="$_ao_id" -v ch="$_ao_channel" -v src="$_ao_source" \
+        -v act="$_ao_action" -v st="$_ao_status" -v rc="$_ao_exit" \
+        '
+    function jesc(s,    n, i, c, r) {
+        r = ""
+        n = length(s)
+        for (i = 1; i <= n; i++) {
+            c = substr(s, i, 1)
+            if (c == "\\") r = r "\\\\"
+            else if (c == "\"") r = r "\\\""
+            else if (c == "\n") r = r "\\n"
+            else if (c == "\r") continue
+            else if (c == "\t") r = r "\\t"
+            else if (c !~ /[[:cntrl:]]/) r = r c
+        }
+        return r
+    }
+    BEGIN {
+        cmd=ENVIRON["OP_CMD"]; errs=ENVIRON["OP_ERR"]; sum=ENVIRON["OP_SUM"]
+        id_json = (id != "") ? ("\"" jesc(id) "\"") : "null"
+        rc_json = (rc ~ /^-?[0-9]+$/) ? rc : "null"
+        err_json = "["
+        first = 1
+        ne = split(errs, elines, "\n")
+        for (i = 1; i <= ne; i++) {
+            if (elines[i] == "") continue
+            if (!first) err_json = err_json ","
+            err_json = err_json "\"" jesc(substr(elines[i], 1, 300)) "\""
+            first = 0
+        }
+        err_json = err_json "]"
+        printf "{\"ts\":%s,\"id\":%s,\"channel\":\"%s\",\"source\":\"%s\",\"action\":\"%s\",\"command\":\"%s\",\"status\":\"%s\",\"exit_code\":%s,\"duration_s\":null,\"summary\":\"%s\",\"errors\":%s}\n",
+            ts, id_json, jesc(ch), jesc(src), jesc(act), jesc(cmd), jesc(st), rc_json, jesc(sum), err_json
+    }') || return 1
+    [ -n "$_ao_entry" ] && _with_op_lock _store_op
+
+}
+
+archive_tasks_cmd() {
+    _ao_archive=1
+    for _at_log in "$@"; do
+        [ -f "$_at_log" ] || return 1
+        _at_meta="${_at_log}.meta"
+        [ -f "$_at_meta" ] || return 1
+        _at_id=$(sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$_at_meta" | head -n 1)
+        [ -n "$_at_id" ] || return 1
+        case "$_at_id" in *[!0-9_]*) return 1 ;; esac
+        _at_cmd=$(sed -n 's/.*"command"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$_at_meta" | head -n 1)
+        _at_scope=$(sed -n 's/.*"scope"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$_at_meta" | head -n 1)
+        _at_rc=""
+        [ -f "${_at_log}.exit" ] && _at_rc=$(cat "${_at_log}.exit" 2>/dev/null | tr -cd '0-9')
+        _at_st="unknown"
+        [ "$_at_rc" = "0" ] && _at_st="ok"
+        [ -n "$_at_rc" ] && [ "$_at_rc" != "0" ] && _at_st="failed"
+        _at_act="task"
+        case "$_at_cmd" in
+            *uninstall.sh*) _at_act="module-uninstall" ;;
+            *container\ install*|*container\ apply*) _at_act="container-install" ;;
+            *container\ import*) _at_act="container-import" ;;
+            *check-module*) _at_act="check-module" ;;
+            *download-module*) _at_act="download-module" ;;
+            *check*) _at_act="check" ;;
+            *repair*) _at_act="repair" ;;
+            *uninstall*) _at_act="uninstall" ;;
+            *install*) _at_act="install" ;;
+            *update*) _at_act="update" ;;
+        esac
+        _at_src="${_at_scope:-module}"
+        _at_sum="WebUI 任务 ${_at_act} (${_at_st})"
+        _ancli_append_op "$_at_act" "$_at_src" "$_at_st" "${_at_rc:-}" "$_at_sum" "$_at_cmd" "$_at_log" "$_at_id" || return 1
+    done
+    return 0
+}
+
+logs_cmd() {
+    _lc_json=0 _lc_failed=0 _lc_tail=15 _lc_clear=0
+    for _lc_arg in "$@"; do
+        case "$_lc_arg" in
+            --json) _lc_json=1 ;;
+            --failed|--errors) _lc_failed=1 ;;
+            --tail=*|--limit=*)
+                _lc_v="${_lc_arg#*=}"
+                case "$_lc_v" in ''|*[!0-9]*) ;; *) _lc_tail="$_lc_v" ;; esac
+                ;;
+            --clear) _lc_clear=1 ;;
+        esac
+    done
+    if [ "$_lc_clear" -eq 1 ]; then
+        if ! _with_op_lock rm -f "$ANCLI_DIR/operations.jsonl"; then
+            [ "$_lc_json" -eq 0 ] || echo '{"status":"error","cleared":false}'
+            return 1
+        fi
+        if [ "$_lc_json" -eq 1 ]; then echo '{"status":"ok","cleared":true}'; else say "[OK] 已清空操作流水记录。"; fi
+        return 0
+    fi
+    _lc_ops_file="$ANCLI_DIR/operations.jsonl"
+    _lc_ops_raw=""
+    if [ -f "$_lc_ops_file" ]; then
+        if [ "$_lc_failed" -eq 1 ]; then
+            _lc_ops_raw=$(grep -E '"status"[[:space:]]*:[[:space:]]*"(failed|interrupted|unknown)"|"errors"[[:space:]]*:[[:space:]]*\["' "$_lc_ops_file" 2>/dev/null | tail -n "$_lc_tail")
+        else
+            _lc_ops_raw=$(tail -n "$_lc_tail" "$_lc_ops_file" 2>/dev/null)
+        fi
+    fi
+    if [ "$_lc_json" -eq 1 ]; then
+        _lc_status=$(status_json)
+        _lc_ops_arr="["
+        _lc_first=1
+        if [ -n "$_lc_ops_raw" ]; then
+            _lc_tmp_rev=$(printf '%s\n' "$_lc_ops_raw" | awk '{ lines[NR]=$0 } END { for (i=NR; i>=1; i--) print lines[i] }')
+            while IFS= read -r _lc_line; do
+                [ -n "$_lc_line" ] || continue
+                [ "$_lc_first" -eq 1 ] && _lc_first=0 || _lc_ops_arr="${_lc_ops_arr},"
+                _lc_ops_arr="${_lc_ops_arr}${_lc_line}"
+            done <<EOF
+$_lc_tmp_rev
+EOF
+        fi
+        _lc_ops_arr="${_lc_ops_arr}]"
+        printf '{"status":%s,"rootfs_ready":false,"operations":%s}\n' "$_lc_status" "$_lc_ops_arr"
+        return 0
+    fi
+    say "=== AnCLI 宿主日志 (Ubuntu 容器未就绪) ==="
+    say "容器状态: rootfs_ready=false | config=$CONFIG"
+    if [ -n "$_lc_ops_raw" ]; then
+        printf '%s\n' "$_lc_ops_raw" | awk '{ lines[NR]=$0 } END { for (i=NR; i>=1; i--) print "  " lines[i] }'
+    else
+        say "  (暂无已持久化操作记录)"
+    fi
+    for _lc_wlog in "$ANCLI_DIR"/.webui_*.log; do
+        [ -f "$_lc_wlog" ] || continue
+        _lc_werr=$(tail -n 40 "$_lc_wlog" 2>/dev/null | grep -E '\[X\]|\[!\]|Error|ERROR|failed|Aborted' | tail -n 5)
+        if [ -n "$_lc_werr" ]; then
+            say "  -- $_lc_wlog --"
+            printf '%s\n' "$_lc_werr" | _scrub_op
+        fi
+    done
+    return 0
+}
+
 action="${1:-status}"
 case "$action" in
+    record-module-download)
+        _ancli_append_op download-module module "$2" "$3" "$4" "ancli download-module" "$5"
+        ;;
     status|--json)
         status_json
         ;;
@@ -1618,6 +1823,14 @@ case "$action" in
         fi
         printf 'ANCLI_PROXY_MODE=%s\n' "$_proxy_status_mode"
         ;;
+    logs)
+        shift
+        logs_cmd "$@"
+        ;;
+    archive-tasks)
+        shift
+        archive_tasks_cmd "$@"
+        ;;
     network-test)
         shift
         _test_mode="system"
@@ -1647,15 +1860,26 @@ case "$action" in
                 rm -f "$ANCLI_DIR/.proxy_cache" "$ANCLI_DIR/.proxy_cache_last"
             fi
         fi
+        if [ "$_test_rc" -ne 0 ]; then
+            _ancli_append_op "network-test" "module" "failed" "$_test_rc" "网络与代理连通性测试失败 (${_test_mode})" "ancli container network-test --network=${_test_mode}" ""
+        fi
         [ "$_test_rc" -eq 0 ] || exit "$_test_rc"
         ;;
     install|apply)
         shift
         install_container "$@"
+        _ci_rc=$?
+        _ci_log="${ANCLI_TASK_ID:+$ANCLI_DIR/.webui_${ANCLI_TASK_ID}.log}"
+        _ancli_append_op "container-install" "module" "$([ "$_ci_rc" -eq 0 ] && echo ok || echo failed)" "$_ci_rc" "$([ "$_ci_rc" -eq 0 ] && echo '容器安装完成' || echo '容器安装失败')" "ancli container install $*" "$_ci_log"
+        exit "$_ci_rc"
         ;;
     import)
         shift
         import_container_bundle "$@"
+        _im_rc=$?
+        _im_log="${ANCLI_TASK_ID:+$ANCLI_DIR/.webui_${ANCLI_TASK_ID}.log}"
+        _ancli_append_op "container-import" "module" "$([ "$_im_rc" -eq 0 ] && echo ok || echo failed)" "$_im_rc" "$([ "$_im_rc" -eq 0 ] && echo '离线容器导入完成' || echo '离线容器导入失败')" "ancli container import" "$_im_log"
+        exit "$_im_rc"
         ;;
     export)
         shift
@@ -1665,6 +1889,10 @@ case "$action" in
     remove)
         shift
         remove_current_container "$@"
+        _rm_rc=$?
+        _rm_log="${ANCLI_TASK_ID:+$ANCLI_DIR/.webui_${ANCLI_TASK_ID}.log}"
+        _ancli_append_op "container-remove" "module" "$([ "$_rm_rc" -eq 0 ] && echo ok || echo failed)" "$_rm_rc" "$([ "$_rm_rc" -eq 0 ] && echo '容器已删除' || echo '容器删除失败')" "ancli container remove" "$_rm_log"
+        exit "$_rm_rc"
         ;;
     *)
         echo "用法：ancli container status [--json] | ancli container set --profile=standard --network=system | ancli container install | ancli container export | ancli container import --bundle=/sdcard/Download/ancli-container.zip | ancli container remove --yes" >&2

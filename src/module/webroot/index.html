@@ -237,6 +237,18 @@ button, select { touch-action: manipulation; -webkit-tap-highlight-color: transp
   border-radius: 50%; background: rgba(255,255,255,.18);
 }
 .app-icon span { position: relative; z-index: 1; text-shadow: 0 1px 2px rgba(0,0,0,.18); }
+.app-icon.mini {
+  width: 18px; height: 18px; border-radius: 5px; font-size: 9.5px; flex: none;
+  box-shadow: none; border-color: rgba(255,255,255,.18);
+}
+.app-icon.mini::after { display: none; }
+.app-icon.mini[data-icon-id="opencode"] .app-icon-image { padding: 2px; }
+.source-icon {
+  width: 18px; height: 18px; border-radius: 5px; overflow: hidden; flex: none;
+  display: inline-grid; place-items: center;
+  background: var(--surface-2); border: 1px solid var(--border);
+}
+.source-icon-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .app-icon-image[hidden], .app-icon-fallback[hidden] { display: none; }
 .app[data-state="idle"] .app-icon { box-shadow: inset 0 1px 0 rgba(255,255,255,.24), 0 2px 6px rgba(12, 14, 18, .08); }
 .app[data-state="broken"] .app-icon { filter: saturate(.72); }
@@ -252,18 +264,38 @@ button, select { touch-action: manipulation; -webkit-tap-highlight-color: transp
 .action-tasks > [data-task-slot] { grid-column: 1 / -1; flex: 1 0 100%; }
 .action-tasks > [data-task-slot]:empty, .settings-task:empty, .app-task:empty { display: none; }
 .task-feedback {
+  position: relative; overflow: hidden;
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
-  gap: 4px 10px; min-width: 0; padding: 5px 9px; margin-top: 5px;
-  border-radius: var(--r-sm); background: var(--surface-2);
+  gap: 6px 10px; min-width: 0; padding: 7px 9px 7px 12px; margin-top: 6px;
+  border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
 }
+.task-feedback::before {
+  content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--border-strong);
+}
+.task-feedback[data-state="running"]::before { background: var(--accent); }
+.task-feedback[data-state="unknown"]::before { background: var(--warn); }
+.task-feedback[data-state="done"]::before { background: var(--ok); }
+.task-feedback[data-state="failed"] {
+  background: color-mix(in srgb, var(--danger-soft) 55%, var(--surface));
+  border-color: color-mix(in srgb, var(--danger) 28%, var(--border));
+}
+.task-feedback[data-state="failed"]::before { background: var(--danger); }
+.task-feedback-main { display: inline-flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 140px; }
+.task-feedback-text { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; min-width: 0; }
 .task-feedback-status { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; font-size: 12px; font-weight: 600; }
+.task-feedback-time { color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .task-feedback-status .dot { background: currentColor; }
 .task-feedback[data-state="running"] .task-feedback-status { color: var(--accent); }
 .task-feedback[data-state="unknown"] .task-feedback-status { color: var(--warn); }
 .task-feedback[data-state="done"] .task-feedback-status { color: var(--ok); }
 .task-feedback[data-state="failed"] .task-feedback-status { color: var(--danger); }
-.task-feedback-actions { display: flex; gap: 4px; flex-wrap: wrap; }
-.task-feedback-actions .btn { min-height: 34px; padding: 4px 7px; }
+.task-feedback-actions { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; white-space: nowrap; margin-left: auto; }
+.task-feedback-actions .btn { min-height: 32px; padding: 4px 8px; }
+.task-feedback-dismiss {
+  width: 30px; height: 30px; border-radius: var(--r-sm); color: var(--muted);
+}
+.task-feedback-dismiss:hover { color: var(--danger); background: var(--danger-soft); }
 .app-log-wrap { grid-column: 2; margin-top: 2px; }
 .app-log-toggle { font-size: 11px; color: var(--muted); border: 0; background: transparent; padding: 2px 0; cursor: pointer; }
 .app-log-toggle:hover { color: var(--accent); }
@@ -300,14 +332,74 @@ button, select { touch-action: manipulation; -webkit-tap-highlight-color: transp
   padding: 9px 10px 9px 13px; border-bottom: 1px solid var(--border); background: var(--surface);
   border-radius: var(--r-lg) var(--r-lg) 0 0;
 }
+.log-sources:not([hidden]) ~ .console-head,
 .log-tabs:not(:empty) + .console-head { border-top-left-radius: 0; border-top-right-radius: 0; }
 .console-head b { font-size: 12.5px; font-weight: 620; }
-.log-tabs { display: flex; gap: 6px; overflow-x: auto; padding: 8px 10px 0; background: var(--console-bg); }
-.log-tab { flex: 0 0 auto; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.log-tab.active { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
-.log-tab-label { overflow: hidden; text-overflow: ellipsis; }
-.log-tab-close { margin-left: 5px; border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; padding: 4px 6px; }
-.log-tab-close:hover { color: var(--danger); }
+.log-sources {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 10px 6px; background: var(--surface); border-bottom: 1px solid var(--border);
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+}
+.log-source-pills {
+  display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0;
+  overflow-x: auto; scrollbar-width: none; padding: 1px 0;
+}
+.log-source-pills::-webkit-scrollbar { display: none; }
+.log-source-pill {
+  flex: none; display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 9px; font-size: 11.5px; border-radius: var(--r-pill);
+  border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
+}
+.log-source-pill.active {
+  color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); font-weight: 600;
+}
+.log-source-count {
+  font-size: 10.5px; font-variant-numeric: tabular-nums;
+  padding: 1px 5px; border-radius: var(--r-pill); background: var(--surface); color: var(--faint);
+}
+.log-source-pill.active .log-source-count { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); color: var(--accent); }
+.log-source-pill .dot { width: 5px; height: 5px; }
+.log-source-pill.has-failed .dot { background: var(--danger); }
+.log-source-pill.has-running .dot { background: var(--accent); }
+.log-sources .btn.log-close-all {
+  flex: none; padding: 5px 10px; font-size: 11.5px; border-radius: var(--r-pill);
+  border: 1px solid color-mix(in srgb, var(--danger) 28%, var(--border));
+  background: var(--surface-2); color: var(--danger);
+}
+.log-sources .btn.log-close-all:hover:not(:disabled) {
+  background: var(--danger-soft);
+  border-color: color-mix(in srgb, var(--danger) 48%, var(--border));
+}
+.log-sources .btn.log-close-all:disabled {
+  opacity: .45; border-color: var(--border); color: var(--faint); background: var(--surface-2);
+}
+.log-tabs { display: flex; gap: 6px; overflow-x: auto; padding: 8px 10px 6px; background: var(--console-bg); border-bottom: 1px solid var(--border); }
+.log-tabs:empty { display: none; }
+.log-tab-item {
+  flex: 0 0 auto; display: inline-flex; align-items: center; max-width: 260px;
+  border-radius: var(--r-sm); border: 1px solid var(--border); background: var(--surface);
+  overflow: hidden;
+}
+.log-tab-item.active { border-color: var(--accent-line); background: var(--accent-soft); }
+.log-tab {
+  display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent;
+  padding: 5px 8px; border-radius: 0; max-width: 230px; min-width: 0; font-size: 11.5px;
+}
+.log-tab:hover:not(:disabled) { background: var(--surface-2); border-color: transparent; }
+.log-tab-item.active .log-tab { color: var(--accent); font-weight: 600; }
+.log-tab-item.active .log-tab:hover:not(:disabled) { background: transparent; }
+.log-tab-state { font-size: 10px; flex: none; }
+.log-tab-state.running { color: var(--accent); }
+.log-tab-state.unknown { color: var(--warn); }
+.log-tab-state.done { color: var(--ok); }
+.log-tab-state.failed { color: var(--danger); }
+.log-tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.log-tab-time { color: var(--faint); font-size: 10px; font-variant-numeric: tabular-nums; flex: none; }
+.log-tab-close {
+  border: 0; border-left: 1px solid var(--border); background: transparent; color: var(--muted);
+  cursor: pointer; font-size: 13px; line-height: 1; padding: 5px 7px; flex: none;
+}
+.log-tab-close:hover { color: var(--danger); background: var(--danger-soft); }
 .spacer { flex: 1; }
 .spin { width: 12px; height: 12px; border-radius: 50%; border: 1.6px solid var(--accent-line); border-top-color: var(--accent);
   animation: spin .8s linear infinite; }
@@ -857,7 +949,11 @@ button, select { touch-action: manipulation; -webkit-tap-highlight-color: transp
   .desc { font-size: 11.5px; overflow-wrap: anywhere; }
   .app-actions { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
   .app-task { grid-column: 1 / -1; }
-  .task-feedback-actions .btn { min-height: 40px; }
+  .task-feedback { padding: 7px 8px 7px 11px; gap: 6px 8px; }
+  .task-feedback-actions .btn { min-height: 34px; }
+  .task-feedback-dismiss { width: 34px; height: 34px; }
+  .log-sources { gap: 6px; padding: 7px 8px 6px; }
+  .log-sources .btn.log-close-all { padding: 5px 8px; }
   .app-actions .btn { min-width: 0; width: 100%; padding: 8px 6px; white-space: normal; line-height: 1.3; }
   .app-log-wrap { grid-column: 1 / -1; display: flex; flex-direction: column; }
   .app-log-toggle { align-self: flex-end; padding: 5px 3px 2px; min-height: 36px; display: inline-flex; align-items: center; }
@@ -982,18 +1078,25 @@ body.ime-open .settings-viewport { min-height: 0; }
 
   <div id="pendingActivationNotice" class="note" role="status" hidden style="margin:8px 0; color:var(--warn);" data-i18n="pendingActivation">模块更新尚未激活；请重启手机后重新打开 WebUI。</div>
 
-  <section class="card console" id="taskConsole" aria-label="输出" tabindex="-1">
+  <section class="card console" id="taskConsole" aria-label="终端日志" tabindex="-1">
+    <div class="log-sources" id="logSources" hidden>
+      <div class="log-source-pills" id="logSourcePills" role="tablist" aria-label="日志来源"></div>
+      <button class="btn xs quiet danger log-close-all" type="button" id="btnCloseAllTasks" data-i18n="closeAllTasks" title="关闭全部已完成日志">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        <span class="i18n-label">一键全关</span>
+      </button>
+    </div>
     <div class="log-tabs" id="logTabs" role="tablist"></div>
     <div class="console-head">
       <span class="spin" id="busySpin" hidden></span>
-      <b data-i18n="output">输出</b>
+      <b data-i18n="output">终端日志</b>
       <span class="meta" id="logCount">0 行</span>
       <span class="spacer"></span>
       <button class="btn xs danger" type="button" id="btnStopTask" data-i18n="forceStop" hidden>强制停止</button>
       <button class="icon-btn" id="btnLogCopy" title="复制全部" aria-label="复制全部" data-i18n-title="copyAll">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
       </button>
-      <button class="icon-btn" id="btnLogClear" title="清空" aria-label="清空输出" data-i18n-title="clear">
+      <button class="icon-btn" id="btnLogClear" title="清屏" aria-label="清屏" data-i18n-title="clear">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg>
       </button>
       <button class="icon-btn" id="btnLogFollow" aria-pressed="true" title="自动滚动到底部" aria-label="自动滚动" data-i18n-title="follow">
@@ -1668,7 +1771,7 @@ function execCmd(cmd, deadline = Infinity, retryHttp = true) {
     const timer = setTimeout(() => {
       if (!settled) {
         settled = true;
-        reject(new Error('命令执行超时: ' + String(cmd).slice(0, 80)));
+        reject(new Error('命令执行超时: ' + redactToken(cmd).slice(0, 80)));
       }
     }, Math.min(BRIDGE_COMMAND_TIMEOUT_MS, deadline - Date.now()));
     execCmdDirect(cmd, Math.min(deadline, Date.now() + BRIDGE_COMMAND_TIMEOUT_MS), retryHttp).then(value => {
@@ -1708,7 +1811,8 @@ async function shHttp(cmd, deadline, retryHttp) {
   throw lastErr || new Error('KKHTTP 不可用');
 }
 
-const strip = s => (s || '').replace(/\x1b\[[0-9;]*m/g, '');
+const redactToken = s => String(s || '').replace(/([?&]token=)[^\s&]+/gi, '$1<redacted>');
+const strip = s => redactToken(s).replace(/\x1b\[[0-9;]*m/g, '');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ---------- 输出面板 ----------
@@ -1770,17 +1874,17 @@ function appendLogRow(text, kind) {
 
 function logLine(text, kind, taskId) {
   if (taskId && taskId !== activeTaskId) return;
-  appendLogRow(text, kind);
+  appendLogRow(redactToken(text), kind);
 }
 
 function appendTaskOutput(task, text, kind) {
   const lines = String(text || '').replace(/\n$/, '').split(/\r?\n/).filter(Boolean);
   task.output = (task.output || []).concat(lines).slice(-LOG_MAX);
-  if (task.id === activeTaskId) appendLogRows(lines, kind);
+  if (task.id === activeTaskId) appendLogRows(formatTaskLogLines(task, lines), kind);
   if (task.scope) {
     const pane = document.getElementById('app-log-' + task.scope);
     if (pane && !pane.hidden) {
-      pane.textContent = task.output.join('\n');
+      pane.textContent = formatTaskLogLines(task, task.output).join('\n');
       pane.scrollTop = pane.scrollHeight;
     }
   }
@@ -1805,20 +1909,76 @@ function clearLogView() {
 const TASK_STATUS_LABEL = {
   running: 'historyRunning', unknown: 'historyUnknown', done: 'historyDone', failed: 'historyFailed',
 };
+const DISMISSED_FEEDBACK_KEY = 'ancli_dismissed_feedback_v1';
+let dismissedFeedbackIds = loadDismissedFeedbackIds();
+let activeLogSource = 'all';
+
+function loadDismissedFeedbackIds() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(DISMISSED_FEEDBACK_KEY) || '[]');
+    return new Set(Array.isArray(raw) ? raw.map(String).slice(-200) : []);
+  } catch (_) {
+    return new Set();
+  }
+}
+
+function saveDismissedFeedbackIds() {
+  try {
+    const list = Array.from(dismissedFeedbackIds).slice(-200);
+    localStorage.setItem(DISMISSED_FEEDBACK_KEY, JSON.stringify(list));
+  } catch (_) { /* ignore storage errors */ }
+}
+
+function dismissTaskFeedback(id) {
+  if (!id) return;
+  dismissedFeedbackIds.add(String(id));
+  saveDismissedFeedbackIds();
+  renderTaskFeedback();
+}
+
+function taskTimestampMs(task) {
+  const n = Number(String(task && task.id || '').split('_')[0]);
+  return Number.isFinite(n) && n > 1e12 ? n : 0;
+}
+
+function formatTaskShortTime(task) {
+  const ts = taskTimestampMs(task);
+  if (!ts) return '';
+  const d = new Date(ts);
+  const pad = n => String(n).padStart(2, '0');
+  const now = new Date();
+  const hhmm = pad(d.getHours()) + ':' + pad(d.getMinutes());
+  if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()) {
+    return hhmm;
+  }
+  return pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + hhmm;
+}
+
+function taskFeedbackSuperseded(task, target) {
+  if (!task || !target) return false;
+  if (target.slot === 'check' && task.status === 'failed') {
+    const startedAt = taskTimestampMs(task);
+    if (lastCheck && !lastCheckFailed && startedAt && Number(lastCheck) * 1000 > startedAt) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function taskFeedbackTarget(task) {
-  const action = (task.command || '').match(/^(?:\S*\/)?ancli\s+(\S+)/)?.[1];
-  if (task.scope && ['install', 'update', 'uninstall'].includes(action)) {
-    return { slot: 'app:' + task.scope, label: action };
+  const slug = taskActionSlug(task && task.command);
+  const source = taskSourceInfo(task);
+  if (source.kind === 'app' && ['install', 'update', 'uninstall', 'app-check'].includes(slug)) {
+    return { slot: 'app:' + source.id, label: slug === 'app-check' ? 'checkUpdate' : slug };
   }
   const global = {
     check: ['check', 'check'], repair: ['repair', 'repair'], reset: ['reset', 'factoryResetAction'],
     container: ['container', 'containerInstallAction'],
   };
-  if (task.command?.includes('uninstall.sh --purge')) {
+  if (slug === 'module-uninstall') {
     return { slot: 'module-uninstall', label: 'uninstallModuleAction' };
   }
-  const target = global[action];
+  const target = global[slug];
   return target ? { slot: target[0], label: target[1] } : null;
 }
 
@@ -1827,6 +1987,7 @@ function renderTaskFeedback() {
   for (const task of taskTabs.values()) {
     const target = taskFeedbackTarget(task);
     if (!target || !TASK_STATUS_LABEL[task.status] || (task.quiet && task.status !== 'unknown')) continue;
+    if (!taskUnresolved(task) && (dismissedFeedbackIds.has(String(task.id)) || taskFeedbackSuperseded(task, target))) continue;
     const previous = latest.get(target.slot)?.task;
     if (!previous || (taskUnresolved(task) !== taskUnresolved(previous)
       ? taskUnresolved(task) : task.id > previous.id)) {
@@ -1835,49 +1996,174 @@ function renderTaskFeedback() {
   }
   for (const slot of document.querySelectorAll('[data-task-slot]')) {
     const entry = latest.get(slot.dataset.taskSlot);
-    const key = entry ? [entry.task.id, entry.task.status, entry.task.interrupted, uiLang].join(':') : '';
+    const source = entry ? taskSourceInfo(entry.task) : null;
+    const key = entry ? [entry.task.id, entry.task.status, entry.task.interrupted, uiLang, source ? source.label : ''].join(':') : '';
     if ((slot.dataset.renderedTask || '') === key) continue;
     slot.dataset.renderedTask = key;
     if (!entry) { slot.textContent = ''; continue; }
     const { task, label } = entry;
     const status = task.interrupted ? uiText('taskInterrupted') : uiText(TASK_STATUS_LABEL[task.status]);
+    const timeStr = formatTaskShortTime(task);
     const stop = task.cancellable && taskUnresolved(task) ? '<button type="button" class="btn xs danger" data-task-stop="' + esc(task.id) + '">' + (uiLang === 'en' ? 'Force stop' : '强制停止') + '</button>' : '';
     const refresh = task.status === 'unknown'
       ? '<button type="button" class="btn xs" data-task-refresh>' + esc(uiText('taskRefresh')) + '</button>'
       : '';
+    const dismiss = !taskUnresolved(task)
+      ? '<button type="button" class="icon-btn task-feedback-dismiss" data-task-dismiss="' + esc(task.id) + '" title="' + esc(uiText('dismissNotice')) + '" aria-label="' + esc(uiText('dismissNotice')) + '"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>'
+      : '';
     slot.innerHTML = '<div class="task-feedback" data-state="' + esc(task.status) + '">' +
+      '<div class="task-feedback-main">' +
+      sourceIconMarkup(source) +
+      '<div class="task-feedback-text">' +
       '<span class="task-feedback-status" role="status"><span class="dot" aria-hidden="true"></span>' +
-      esc(uiText(label) + ' · ' + status) + '</span><span class="task-feedback-actions">' + stop + refresh +
+      esc(uiText(label) + ' · ' + status) + '</span>' +
+      (timeStr ? '<span class="task-feedback-time">' + esc(timeStr) + '</span>' : '') +
+      '</div></div>' +
+      '<span class="task-feedback-actions">' + stop + refresh +
       '<button type="button" class="btn xs quiet" data-task-log="' + esc(task.id) + '">' +
-      esc(uiText('historyView')) + '</button></span></div>';
+      esc(uiText('historyView')) + '</button>' + dismiss + '</span></div>';
+  }
+}
+
+function getSortedTasks() {
+  return Array.from(taskTabs.values()).sort((a, b) => {
+    const au = taskUnresolved(a) ? 1 : 0;
+    const bu = taskUnresolved(b) ? 1 : 0;
+    if (au !== bu) return bu - au;
+    const dt = taskTimestampMs(b) - taskTimestampMs(a);
+    if (dt !== 0) return dt;
+    return String(b.id || '').localeCompare(String(a.id || ''));
+  });
+}
+
+function getFilteredSortedTasks() {
+  const all = getSortedTasks();
+  if (activeLogSource === 'all') return all;
+  return all.filter(task => taskSourceInfo(task).key === activeLogSource);
+}
+
+function renderLogSources(sortedTasks) {
+  const wrap = document.getElementById('logSources');
+  const pillsEl = document.getElementById('logSourcePills');
+  const closeAllBtn = document.getElementById('btnCloseAllTasks');
+  if (!wrap || !pillsEl) return;
+  if (!sortedTasks.length) {
+    wrap.hidden = true;
+    pillsEl.textContent = '';
+  pillsEl.setAttribute('aria-label', uiText('logSourcesLabel'));
+    activeLogSource = 'all';
+    if (closeAllBtn) closeAllBtn.disabled = true;
+    return;
+  }
+  wrap.hidden = false;
+  const groups = new Map();
+  let completedCount = 0;
+  let allHasFailed = false;
+  let allHasRunning = false;
+  for (const task of sortedTasks) {
+    if (!taskUnresolved(task)) completedCount++;
+    if (task.status === 'failed') allHasFailed = true;
+    if (taskUnresolved(task)) allHasRunning = true;
+    const info = taskSourceInfo(task);
+    let grp = groups.get(info.key);
+    if (!grp) {
+      grp = { key: info.key, info, count: 0, hasFailed: false, hasRunning: false };
+      groups.set(info.key, grp);
+    }
+    grp.count++;
+    if (task.status === 'failed') grp.hasFailed = true;
+    if (taskUnresolved(task)) grp.hasRunning = true;
+  }
+  if (activeLogSource !== 'all' && !groups.has(activeLogSource)) {
+    activeLogSource = 'all';
+  }
+  const orderedGroups = [];
+  if (groups.has('module')) orderedGroups.push(groups.get('module'));
+  for (const [key, grp] of groups) {
+    if (key !== 'module') orderedGroups.push(grp);
+  }
+  const items = [
+    { key: 'all', info: { kind: 'all', label: uiText('sourceAll') }, count: sortedTasks.length, hasFailed: allHasFailed, hasRunning: allHasRunning },
+    ...orderedGroups,
+  ];
+  pillsEl.textContent = '';
+  pillsEl.setAttribute('aria-label', uiText('logSourcesLabel'));
+  for (const item of items) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.setAttribute('role', 'tab');
+    const isActive = activeLogSource === item.key;
+    btn.setAttribute('aria-selected', String(isActive));
+    btn.className = 'btn xs log-source-pill' +
+      (isActive ? ' active' : '') +
+      (item.hasRunning ? ' has-running' : (item.hasFailed ? ' has-failed' : ''));
+    const dot = (item.hasRunning || item.hasFailed) ? '<span class="dot" aria-hidden="true"></span>' : '';
+    btn.innerHTML = sourceIconMarkup(item.info) + dot +
+      '<span>' + esc(item.info.label) + '</span>' +
+      '<span class="log-source-count">' + esc(String(item.count)) + '</span>';
+    btn.onclick = () => {
+      activeLogSource = item.key;
+      const filtered = getFilteredSortedTasks();
+      if (filtered.length && !filtered.some(t => t.id === activeTaskId)) {
+        void selectTask(filtered[0].id);
+      } else {
+        renderTaskTabs();
+      }
+    };
+    pillsEl.appendChild(btn);
+  }
+  if (closeAllBtn) {
+    closeAllBtn.disabled = completedCount === 0;
+    const tip = uiLang === 'en'
+      ? ('Close all finished logs (' + completedCount + ')')
+      : ('关闭全部已完成日志 (' + completedCount + ')');
+    closeAllBtn.title = tip;
+    closeAllBtn.setAttribute('aria-label', tip);
   }
 }
 
 function renderTaskTabs() {
+  const sorted = getSortedTasks();
+  renderLogSources(sorted);
+  const filtered = activeLogSource === 'all'
+    ? sorted
+    : sorted.filter(task => taskSourceInfo(task).key === activeLogSource);
   const tabs = document.getElementById('logTabs');
   tabs.textContent = '';
-  for (const task of taskTabs.values()) {
+  const stateIcon = { running: '●', unknown: '▲', done: '✓', failed: '✕' };
+  for (const task of filtered) {
+    const item = document.createElement('div');
+    item.className = 'log-tab-item' + (task.id === activeTaskId ? ' active' : '');
+    item.setAttribute('role', 'presentation');
+
     const b = document.createElement('button');
-    b.className = 'btn xs log-tab' + (task.id === activeTaskId ? ' active' : '');
+    b.className = 'btn xs log-tab';
     b.type = 'button';
     b.setAttribute('role', 'tab');
-    const label = document.createElement('span');
-    label.className = 'log-tab-label';
-    const statusIcon = task.status === 'running' ? '● ' : (task.status === 'unknown' ? '▲ ' : '○ ');
-    label.textContent = statusIcon + task.label;
-    b.appendChild(label);
-    b.title = task.command || task.label;
+    b.setAttribute('aria-selected', String(task.id === activeTaskId));
+    const source = taskSourceInfo(task);
+    const labelText = taskReadableLabel(task);
+    const timeStr = formatTaskShortTime(task);
+    const st = task.status || 'done';
+    b.innerHTML = '<span class="log-tab-state ' + esc(st) + '" aria-hidden="true">' + esc(stateIcon[st] || '○') + '</span>' +
+      sourceIconMarkup(source) +
+      '<span class="log-tab-label">' + esc(labelText) + '</span>' +
+      (timeStr ? '<span class="log-tab-time">' + esc(timeStr) + '</span>' : '');
+    b.title = (labelText ? labelText + ' — ' : '') + (task.command || '');
     b.onclick = () => selectTask(task.id);
+    item.appendChild(b);
+
     if (!taskUnresolved(task)) {
       const close = document.createElement('button');
       close.className = 'log-tab-close';
       close.type = 'button';
       close.textContent = '×';
       close.title = uiLang === 'en' ? 'Close task' : '关闭任务';
-      close.onclick = e => { e.stopPropagation(); closeTask(task.id); };
-      b.appendChild(close);
+      close.setAttribute('aria-label', close.title);
+      close.onclick = e => { e.stopPropagation(); void closeTask(task.id); };
+      item.appendChild(close);
     }
-    tabs.appendChild(b);
+    tabs.appendChild(item);
   }
   renderSettingsHistory();
   renderTaskFeedback();
@@ -1906,7 +2192,7 @@ function revealAppLog(id) {
   button.textContent = logToggleText(true);
   const cached = task.output || [];
   if (cached.length) {
-    pane.textContent = cached.join('\n');
+    pane.textContent = formatTaskLogLines(task, cached).join('\n');
     pane.scrollTop = pane.scrollHeight;
     return;
   }
@@ -1917,7 +2203,8 @@ function revealAppLog(id) {
     if (!pane.hidden) {
       const text = strip(r.stdout || '').trim();
       if (text) {
-        pane.textContent = text;
+        const lines = text.split(/\r?\n/).filter(Boolean);
+        pane.textContent = formatTaskLogLines(task, lines).join('\n');
         pane.scrollTop = pane.scrollHeight;
       } else {
         pane.textContent = taskUnresolved(task) ? '' : uiText('historyEmpty');
@@ -1926,20 +2213,72 @@ function revealAppLog(id) {
   }).catch(() => { pane.textContent = uiText('historyEmpty'); });
 }
 
+async function archiveAndCloseTask(task) {
+  if (!task.logFile || task.closing || taskUnresolved(task)) return false;
+  task.closing = true;
+  try {
+    const files = [task.logFile, task.exitFile, task.metaFile, task.pidFile || task.logFile + '.pid'];
+    const result = await execCmd('/system/bin/sh /data/local/tmp/ancli/container-bootstrap.sh archive-tasks ' +
+      shQuote(task.logFile) + ' && rm -f ' + files.filter(Boolean).map(shQuote).join(' '), Infinity, false);
+    if (result.code !== 0) return false;
+    taskTabs.delete(task.id);
+    if (task.scope && !Array.from(taskTabs.values()).some(item => item.scope === task.scope)) {
+      expandedAppLogs.delete(task.scope);
+    }
+    return true;
+  } catch (e) {
+    return false;
+  } finally {
+    delete task.closing;
+  }
+}
+
 async function closeTask(id) {
   const task = taskTabs.get(id);
   if (!task || taskUnresolved(task)) return;
-  taskTabs.delete(id);
-  const pidFile = task.pidFile || (task.logFile ? task.logFile.replace(/\.log$/, '.pid') : '');
-  try { await execCmd('rm -f ' + [task.logFile, task.exitFile, task.metaFile, pidFile].filter(Boolean).map(shQuote).join(' ')); } catch (e) { /* keep UI responsive */ }
-  const next = taskTabs.values().next().value;
-  if (next) await selectTask(next.id);
-  else { activeTaskId = 'session'; clearLogView(); renderTaskTabs(); }
+  const wasActive = activeTaskId === id;
+  if (!await archiveAndCloseTask(task)) {
+    toast(uiText('archiveFailed'), 'err');
+    return;
+  }
+  if (task.scope) renderApps(currentApps);
+  if (wasActive) {
+    const next = getFilteredSortedTasks()[0] || getSortedTasks()[0];
+    if (next) await selectTask(next.id);
+    else { activeTaskId = 'session'; clearLogView(); renderTaskTabs(); }
+  } else {
+    renderTaskTabs();
+  }
+}
+
+async function closeAllCompletedTasks() {
+  const completed = Array.from(taskTabs.values()).filter(task => !taskUnresolved(task));
+  if (!completed.length) { toast(uiText('historyNothingToClear')); return false; }
+  let failed = 0;
+  for (const task of completed) {
+    if (!await archiveAndCloseTask(task)) failed++;
+  }
+  if (activeTaskId !== 'session' && !taskTabs.has(activeTaskId)) {
+    const next = getFilteredSortedTasks()[0] || getSortedTasks()[0];
+    if (next) await selectTask(next.id);
+    else { activeTaskId = 'session'; clearLogView(); renderTaskTabs(); }
+  } else {
+    renderTaskTabs();
+  }
+  renderApps(currentApps);
+  await refreshLogHistory();
+  if (failed) { toast(uiText('archiveFailed'), 'err'); return false; }
+  toast(uiText('historyCleared'));
+  return true;
 }
 
 async function selectTask(id) {
   const task = taskTabs.get(id);
   if (!task) return;
+  const source = taskSourceInfo(task);
+  if (activeLogSource !== 'all' && activeLogSource !== source.key) {
+    activeLogSource = source.key;
+  }
   activeTaskId = id;
   logFollow = true;
   clearLogView();
@@ -1948,8 +2287,8 @@ async function selectTask(id) {
     const r = await execCmd('cat ' + shQuote(task.logFile) + ' 2>/dev/null');
     const text = strip(r.stdout || '');
     if (activeTaskId !== id) return;
-    const lines = text.split(/\r?\n/).filter(Boolean).slice(-LOG_MAX);
-    appendLogRows(lines);
+    const rawLines = text.split(/\r?\n/).filter(Boolean).slice(-LOG_MAX);
+    appendLogRows(formatTaskLogLines(task, rawLines));
     if (task.status === 'unknown') appendLogRow(uiText('taskUnknown'), 'err');
     else if (task.interrupted) appendLogRow(uiText('taskRebooted'), 'err');
     if (logFollow) logEl().scrollTop = logEl().scrollHeight;
@@ -2234,9 +2573,8 @@ async function runBackground(cmd, preface, options = {}) {
   const identity = task.cancellable ?
     'start=$(awk \'{print $22}\' /proc/$$/stat); boot=$(cat /proc/sys/kernel/random/boot_id); ' +
     'umask 077; printf \'%s %s %s\\n\' "$$" "$start" "$boot" > ' + shQuote(task.pidFile + '.tmp') +
-    ' && mv -f ' + shQuote(task.pidFile + '.tmp') + ' ' + shQuote(task.pidFile) + ' || exit 1; ' +
-    'export ANCLI_TASK_ID=' + shQuote(task.id) + '; ' : '';
-  const runner = identity + '( ' + uninstallEnv + actualCmd + ' ) > ' + shQuote(logFile) + ' 2>&1; rc=$?; ' +
+    ' && mv -f ' + shQuote(task.pidFile + '.tmp') + ' ' + shQuote(task.pidFile) + ' || exit 1; ' : '';
+  const runner = identity + 'export ANCLI_TASK_ID=' + shQuote(task.id) + '; ( ' + uninstallEnv + actualCmd + ' ) > ' + shQuote(logFile) + ' 2>&1; rc=$?; ' +
     'printf "%s\\n" "$rc" > ' + shQuote(task.exitFile + '.tmp') + ' && mv -f ' +
     shQuote(task.exitFile + '.tmp') + ' ' + shQuote(task.exitFile) + cleanup;
   const launch = 'boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null); ' +
@@ -2271,7 +2609,7 @@ const LOG_HISTORY_LIMIT_BYTES = 10 * 1024 * 1024;
 function logHistoryShell(deleteOld) {
   const limit = String(LOG_HISTORY_LIMIT_BYTES);
   const remove = deleteOld ?
-    'if [ ! -f "$f.exit" ] && [ ! -f "$f.meta" ]; then if [ $((total + n)) -le ' + limit + ' ]; then total=$((total+n)); else rm -f "$f"; fi; elif [ ! -f "$f.exit" ] || [ $((total + n)) -le ' + limit + ' ]; then total=$((total+n)); else rm -f "$f" "$f.exit" "$f.meta" "$f.pid"; fi' :
+    'if [ -f "$f.pid" ] && [ ! -f "$f.exit" ]; then total=$((total+n)); elif [ ! -f "$f.meta" ]; then if [ $((total + n)) -le ' + limit + ' ]; then total=$((total+n)); else rm -f "$f"; fi; elif [ ! -f "$f.exit" ] || [ $((total + n)) -le ' + limit + ' ]; then total=$((total+n)); elif /system/bin/sh /data/local/tmp/ancli/container-bootstrap.sh archive-tasks "$f" >/dev/null 2>&1; then rm -f "$f" "$f.exit" "$f.meta" "$f.pid"; else total=$((total+n)); fi' :
     'total=$((total+n))';
   return 'total=0; for f in $(ls -1t /data/local/tmp/ancli/.webui_*.log 2>/dev/null); do case "$f" in *\/.webui_launch_*) continue;; esac; [ -f "$f" ] || continue; n=$(wc -c < "$f" 2>/dev/null || echo 0); case "$n" in *[!0-9]*|"") continue;; esac; ' + remove + '; done; echo "$total"';
 }
@@ -2329,22 +2667,7 @@ async function trimTaskLogs() {
 }
 
 async function clearHistoryLogs() {
-  const completed = Array.from(taskTabs.values()).filter(task => !taskUnresolved(task));
-  if (!completed.length) { toast(uiText('historyNothingToClear')); return; }
-  for (const task of completed) {
-    try { await execCmd('rm -f ' + [task.logFile, task.exitFile, task.metaFile].map(shQuote).join(' ')); }
-    catch (e) { /* continue clearing the remaining entries */ }
-    taskTabs.delete(task.id);
-  }
-  if (activeTaskId !== 'session' && !taskTabs.has(activeTaskId)) {
-    const next = taskTabs.values().next().value;
-    if (next) await selectTask(next.id);
-    else { activeTaskId = 'session'; clearLogView(); }
-  }
-  renderTaskTabs();
-  renderApps(currentApps);
-  await refreshLogHistory();
-  toast(uiText('historyCleared'));
+  await closeAllCompletedTasks();
 }
 
 async function proxyDownloadNote(app) {
@@ -2453,8 +2776,10 @@ async function runDetached(cmd) {
 
 let dshBackendState = 'unknown';
 let dshBackendUrl = '';
-let dshBackendProbe = null;
-const DSH_LOG_FILE_POINTER = '/data/local/tmp/ancli/.dsh-web.logfile';
+let dshSessionId = '';
+let dshBusy = false;
+let dshRevision = 0;
+const DSH_CONTROL = '/system/bin/sh /data/local/tmp/ancli/dsh-web-control.sh ';
 
 function shQuote(value) {
   return "'" + String(value).replace(/'/g, "'\\''") + "'";
@@ -2473,69 +2798,73 @@ async function dshPortInUse() {
   return r.code === 0;
 }
 
-async function probeDshBackend() {
-  if (dshBackendProbe) return dshBackendProbe;
-  dshBackendProbe = (async () => {
-    if (!(await dshPortInUse())) return { state: 'stopped', url: '' };
-    // The DSH process can keep port 3080 open while its request handler is
-    // blocked. A listening socket alone is not enough to expose the UI link.
-    const r = await execCmd("code=$(curl --noproxy 127.0.0.1 -sS --connect-timeout 1 --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:3080/ 2>/dev/null); case \"$code\" in [1-5][0-9][0-9]) printf '%s' \"$code\";; *) printf timeout;; esac");
-    const responds = /^[1-5][0-9][0-9]$/.test((r.stdout || '').trim());
-    const url = responds ? await dshUrlFromLog() : '';
-    return { state: responds && url ? 'running' : 'unresponsive', url };
-  })().finally(() => { dshBackendProbe = null; });
-  return dshBackendProbe;
+async function currentDshSession() {
+  const r = await execCmd(DSH_CONTROL + 'status');
+  const id = (r.stdout || '').trim();
+  return r.code === 0 && /^\d+_\d+$/.test(id) ? id : '';
 }
 
-async function refreshDshBackendState(render = true) {
-  if (!currentApps.some(a => a.id === 'dsh' && a.installed)) return;
+async function probeDshBackend(expectedId = '') {
+  const id = await currentDshSession();
+  const stopped = { state: 'stopped', url: '', id: '' };
+  if (expectedId && id !== expectedId) throw new Error(uiText('dshChanged'));
+  if (!id) return await dshPortInUse() ? { ...stopped, state: 'occupied' } : stopped;
+  // The DSH process can keep port 3080 open while its request handler is
+  // blocked. A listening socket alone is not enough to expose the UI link.
+  const r = await execCmd("code=$(curl --noproxy 127.0.0.1 -sS --connect-timeout 1 --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:3080/ 2>/dev/null); case \"$code\" in [1-5][0-9][0-9]) printf '%s' \"$code\";; *) printf timeout;; esac");
+  const responds = r.code === 0 && /^(?:2\d\d|30[12378]|401|403)$/.test((r.stdout || '').trim());
+  const url = responds ? await dshUrlFromLog(TASK_LOG_DIR + id + '.log') : '';
+  if (await currentDshSession() !== id) return stopped;
+  return { state: url ? 'running' : 'unresponsive', url, id };
+}
+
+async function refreshDshBackendState(render = true, force = false) {
+  if ((!force && dshBusy) || !currentApps.some(a => a.id === 'dsh' && a.installed)) return;
+  const revision = ++dshRevision;
   try {
     const result = await probeDshBackend();
+    if (revision !== dshRevision) return;
+    dshSessionId = result.id;
     const changed = dshBackendState !== result.state || dshBackendUrl !== result.url;
     dshBackendState = result.state;
     dshBackendUrl = result.url;
     if (changed && render && currentApps.length) renderApps(currentApps);
   } catch (e) {
+    if (revision !== dshRevision) return;
+    dshSessionId = '';
     dshBackendState = 'unknown';
     dshBackendUrl = '';
   }
 }
 
 async function startDshBackend() {
+  if (await dshPortInUse()) throw new Error(uiText('dshOccupied'));
   const tag = Date.now() + '_' + Math.floor(Math.random() * 100000);
   const logFile = TASK_LOG_DIR + tag + '.log';
-  const r = await execCmd('/system/bin/sh /data/local/tmp/ancli/dsh-web-control.sh start ' + tag + ' ' + shQuote(logFile));
+  const r = await execCmd(DSH_CONTROL + 'start ' + tag + ' ' + shQuote(logFile), Infinity, false);
   if (r.code !== 0) throw new Error((uiLang === 'en' ? 'Launch command failed (exit ' : '启动命令失败（exit ') + r.code + (uiLang === 'en' ? ')' : '）'));
   logLine(uiLang === 'en' ? '$ dsh web --no-open  (background)' : '$ dsh web --no-open  （后台启动）', 'cmd');
   logLine((uiLang === 'en' ? 'Service output: ' : '服务输出：') + logFile, 'dim');
   const deadline = Date.now() + 30000;
   while (Date.now() < deadline) {
-    const result = await probeDshBackend();
-    dshBackendState = result.state;
-    dshBackendUrl = result.url;
-    if (result.state === 'running') return;
+    const result = await probeDshBackend(tag);
+    if (result.state === 'running') return tag;
     await sleep(1000);
   }
-  const result = await probeDshBackend();
-  dshBackendState = result.state;
-  dshBackendUrl = result.url;
-  if (result.state !== 'running') {
-    throw new Error(result.state === 'unresponsive'
-      ? (uiLang === 'en' ? 'DSH is holding the port without responding; stop and restart the backend.' : 'DSH 占用端口但没有响应；可以停止后端再重启。')
-      : (uiLang === 'en' ? 'DSH backend startup timed out; check output log: ' : 'DSH 后端启动超时，请检查输出日志：') + logFile);
-  }
+  throw new Error((uiLang === 'en' ? 'DSH startup timed out: ' : 'DSH 启动超时：') + logFile);
 }
 
-async function stopDshBackend() {
+async function stopDshBackend(id) {
+  if (!/^\d+_\d+$/.test(id)) throw new Error(uiText('dshChanged'));
   const tag = Date.now() + '_' + Math.floor(Math.random() * 100000);
   const stopLog = '/data/local/tmp/ancli/.dsh-web-stop_' + tag + '.log';
   const stopExit = stopLog + '.exit';
   const stopExitTmp = stopExit + '.tmp';
-  const worker = '/system/bin/sh /data/local/tmp/ancli/dsh-web-control.sh stop; rc=$?; printf "%s\\n" "$rc" > ' +
+  const worker = DSH_CONTROL + 'stop ' + id + '; rc=$?; printf "%s\\n" "$rc" > ' +
     shQuote(stopExitTmp) + ' && mv -f ' + shQuote(stopExitTmp) + ' ' + shQuote(stopExit) + '; exit "$rc"';
   const launch = 'rm -f ' + shQuote(stopExit) + ' ' + shQuote(stopExitTmp) + '; nohup /system/bin/sh -c ' +
     shQuote(worker) + ' > ' + shQuote(stopLog) + ' 2>&1 </dev/null &';
-  const launched = await execCmd(launch);
+  const launched = await execCmd(launch, Infinity, false);
   if (launched.code !== 0) throw new Error((uiLang === 'en' ? 'Could not submit DSH backend stop task (exit ' : '无法提交 DSH 后端停止任务（exit ') + launched.code + (uiLang === 'en' ? ')' : '）'));
   logLine(uiLang === 'en' ? 'Stop request submitted; waiting for backend to release port…' : '停止请求已提交，等待后端释放端口…', 'dim');
   const deadline = Date.now() + 20000;
@@ -2547,6 +2876,7 @@ async function stopDshBackend() {
         const details = strip((await execCmd('cat ' + shQuote(stopLog) + ' 2>/dev/null')).stdout || '').trim();
         throw new Error(details || ((uiLang === 'en' ? 'DSH backend stop failed (exit ' : 'DSH 后端停止失败（exit ') + result + (uiLang === 'en' ? '), log: ' : '），日志：') + stopLog));
       }
+      if (await currentDshSession()) throw new Error(uiText('dshChanged'));
       if (!(await dshPortInUse())) {
         const details = strip((await execCmd('cat ' + shQuote(stopLog) + ' 2>/dev/null')).stdout || '').trim();
         if (details) logLine(details, 'dim');
@@ -2563,12 +2893,11 @@ async function stopDshBackend() {
   throw err;
 }
 
-async function dshUrlFromLog(logFile) {
-  const pointer = await execCmd('cat ' + shQuote(DSH_LOG_FILE_POINTER) + ' 2>/dev/null');
-  const file = logFile || (pointer.stdout || '').trim() || (await execCmd("ls -t /data/local/tmp/ancli/.webui_launch_*.log 2>/dev/null | head -1")).stdout.trim();
-  if (!file) return '';
-  const r = await execCmd("grep -Eo 'https?://127\\.0\\.0\\.1:3080/\\?token=[^[:space:]]+' " + shQuote(file) + " 2>/dev/null | tail -1");
-  return strip(r.stdout || '').trim();
+async function dshUrlFromLog(file) {
+  const r = await execCmd('if [ -s ' + shQuote(file) + ' ]; then cat ' + shQuote(file + '.url') +
+    " 2>/dev/null || grep -Eo 'https?://127\\.0\\.0\\.1:3080/\\?token=[^[:space:]]+' " + shQuote(file) + ' | tail -1; fi');
+  const url = (r.stdout || '').trim();
+  return /^https?:\/\/127\.0\.0\.1:3080\/\?token=[^\s<>]+$/.test(url) ? url : '';
 }
 
 async function openAndroidUrl(url) {
@@ -2576,17 +2905,7 @@ async function openAndroidUrl(url) {
   const arg = shQuote(url);
   let r = await execCmd('/system/bin/am start -a android.intent.action.VIEW -d ' + arg + ' >/dev/null 2>&1');
   if (r.code !== 0) r = await execCmd('/system/bin/am start --user 0 -a android.intent.action.VIEW -d ' + arg + ' >/dev/null 2>&1');
-  if (r.code !== 0) throw new Error((uiLang === 'en' ? 'Could not launch Android browser; open manually: ' : 'Android 浏览器启动失败，请手动打开：') + url);
-}
-
-async function waitForDshUrl(logFile, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const url = await dshUrlFromLog(logFile);
-    if (url) return url;
-    await sleep(500);
-  }
-  return '';
+  if (r.code !== 0) throw new Error(uiLang === 'en' ? 'Could not launch Android browser' : 'Android 浏览器启动失败');
 }
 
 // ---------- 数据 ----------
@@ -2686,6 +3005,7 @@ async function readApps() {
     renderApps(currentApps);
     void refreshDshBackendState();
     renderCheckInfo();
+    renderTaskTabs();
   } catch (e) {
     if (!currentApps.length) wrap.innerHTML = '<div class="empty">' + (uiLang === 'en' ? 'Failed to load: ' : '加载失败：') + esc(e.message || e) + '</div>';
     logLine((uiLang === 'en' ? 'Failed to load app list: ' : '应用列表加载失败: ') + e, 'err');
@@ -2728,8 +3048,10 @@ function renderCheckInfo() {
 }
 
 const UI_TEXT = {
-  zh: { check: '检查更新', refresh: '刷新', repair: '修复环境', settings: '设置', tools: '工具', output: '输出', proxy: '代理',
-    copyAll: '复制全部', clear: '清空输出', follow: '自动滚动到底部', notChecked: '尚未检查', install: '安装', update: '更新', checkUpdate: '更新检查',
+  zh: { check: '检查更新', refresh: '刷新', repair: '修复环境', settings: '设置', tools: '工具', output: '终端日志', proxy: '代理',
+    copyAll: '复制全部', clear: '清屏', follow: '自动滚动到底部', notChecked: '尚未检查', install: '安装', update: '更新', checkUpdate: '更新检查',
+    closeAllTasks: '一键全关', dismissNotice: '删除通知', sourceAll: '全部', sourceModule: 'AnCLI 模块',
+    logSourcesLabel: '日志来源', moduleCheckAction: '检查模块更新', moduleUpdateAction: '更新模块',
     config: '配置', uninstall: '卸载', openWeb: '打开 Web UI', copyCommand: '复制命令', running: '运行中', done: '完成', failed: '失败', cancel: '取消', save: '保存', close: '关闭', footer: 'AnCLI · Android CLI 环境管理器',
     tabGeneral: '常规', tabProxy: '代理', tabLogs: '日志', tabContainer: '容器', tabReset: '重置', tabAbout: '关于',
     aboutDesc: '统一的 Android 命令行与 AI Agent 环境管理器',
@@ -2819,7 +3141,7 @@ const UI_TEXT = {
     taskRefresh: '刷新状态', taskInterrupted: '已中断',
     taskUnknown: '暂时无法确认后台任务结果，请刷新状态。', taskBlocked: '还有后台操作的结果待确认，请先刷新状态。若任务失联且一直没有结果，可重启设备后再检查。',
     taskRebooted: '设备已重启，未收到该任务的退出结果。',
-    historyCleared: '历史日志已清理', historyNothingToClear: '没有可清理的历史日志', logHistoryLoading: '正在读取日志历史…',
+    dshChanged: 'DSH 会话已变更，请刷新后重试', dshOccupied: '3080 端口已被占用', archiveFailed: '部分日志归档或清理失败，已保留任务，请重试。', historyCleared: '历史日志已清理', historyNothingToClear: '没有可清理的历史日志', logHistoryLoading: '正在读取日志历史…',
     factoryReset: '完全初始化环境', factoryResetTitle: '恢复模块自带的干净 Agent 环境',
     containerTransferTitle: '容器导出与导入', containerTransferSubtitle: '备份完整 Ubuntu 容器，或从备份恢复',
     containerTransferHint: '导出会将当前容器（包括已安装软件、Agent、容器内配置与密钥）打包到 Download。导入会替换当前容器，请先删除现有容器。',
@@ -2835,8 +3157,10 @@ const UI_TEXT = {
     factoryResetWarning: '此操作不可恢复。它会删除容器中的应用、密钥、配置、skills、Agent 记忆和全部旧日志；Ubuntu 容器、规格和 AnCLI 模块文件会保留。',
     factoryResetReinstall: '清除后重新配置环境', factoryResetReinstallHint: '保留清理前的应用清单，在干净 PRoot 中重新安装；不会恢复 API key、代理和应用配置。',
     factoryResetConfirmLabel: '输入 RESET 继续', factoryResetAction: '完全初始化', resetStarting: '正在初始化环境…', resetInvalid: '请输入 RESET 才能继续', resetDone: '环境已初始化，请重新安装需要的应用', resetDoneReinstall: '环境已清理并重新安装原应用，密钥和代理未恢复' },
-  en: { check: 'Check updates', refresh: 'Refresh', repair: 'Repair', settings: 'Settings', tools: 'Tools', output: 'Output', proxy: 'Proxy',
-    copyAll: 'Copy all', clear: 'Clear output', follow: 'Follow output', notChecked: 'Not checked', install: 'Install', update: 'Update', checkUpdate: 'Check update',
+  en: { check: 'Check updates', refresh: 'Refresh', repair: 'Repair', settings: 'Settings', tools: 'Tools', output: 'Terminal logs', proxy: 'Proxy',
+    copyAll: 'Copy all', clear: 'Clear screen', follow: 'Follow output', notChecked: 'Not checked', install: 'Install', update: 'Update', checkUpdate: 'Check update',
+    closeAllTasks: 'Close all', dismissNotice: 'Dismiss notice', sourceAll: 'All', sourceModule: 'AnCLI Module',
+    logSourcesLabel: 'Log sources', moduleCheckAction: 'Check module update', moduleUpdateAction: 'Update module',
     config: 'Configure', uninstall: 'Uninstall', openWeb: 'Open Web UI', copyCommand: 'Copy command', running: 'Running', done: 'Done', failed: 'Failed', cancel: 'Cancel', save: 'Save', close: 'Close', footer: 'AnCLI · Android CLI environment manager',
     tabGeneral: 'General', tabProxy: 'Proxy', tabLogs: 'Logs', tabContainer: 'Container', tabReset: 'Reset', tabAbout: 'About',
     aboutDesc: 'Unified CLI and AI Agent environment manager for Android',
@@ -2926,7 +3250,7 @@ const UI_TEXT = {
     taskUnknown: 'The background result is unconfirmed. Refresh status to check again.',
     taskBlocked: 'Another background operation is unresolved. Refresh status first. If it never reports a result, restart the device and check again.',
     taskRebooted: 'The device restarted before this task reported an exit result.',
-    historyCleared: 'Task history cleared', historyNothingToClear: 'No completed logs to clear', logHistoryLoading: 'Reading log history…',
+    dshChanged: 'DSH session changed. Refresh and retry.', dshOccupied: 'Port 3080 is occupied', archiveFailed: 'Could not archive or remove some logs. Tasks retained for retry.', historyCleared: 'Task history cleared', historyNothingToClear: 'No completed logs to clear', logHistoryLoading: 'Reading log history…',
     factoryReset: 'Factory reset environment', factoryResetTitle: 'Restore the clean Agent environment from the module',
     containerTransferTitle: 'Container export and import', containerTransferSubtitle: 'Back up the full Ubuntu container or restore a backup',
     containerTransferHint: 'Export saves the current container, including installed packages, Agents, container settings and secrets, to Download. Import replaces the current container; remove it first.',
@@ -3040,7 +3364,7 @@ const APP_ICON_THEMES = Object.freeze({
   'codex-cli': { label: 'C', asset: 'codex.png', bg: '#111827', fg: '#f8fafc' }
 });
 
-function appIconMarkup(app) {
+function appIconMarkup(app, extraClass = '') {
   const id = String(app && app.id || '').toLowerCase();
   const theme = APP_ICON_THEMES[id] || { label: String(app && app.name || id || '?').trim().charAt(0).toUpperCase(), bg: '#64748b', fg: '#f8fafc' };
   const label = esc(theme.label || '?');
@@ -3049,7 +3373,176 @@ function appIconMarkup(app) {
   const asset = theme.asset ? './assets/app-icons/' + theme.asset : '';
   const image = asset ? '<img class="app-icon-image" src="' + esc(asset) + '" alt="" loading="lazy" decoding="async" onerror="this.hidden=true;this.nextElementSibling.hidden=false;">' : '';
   const fallback = '<span class="app-icon-fallback"' + (asset ? ' hidden' : '') + '>' + label + '</span>';
-  return '<div class="app-icon" data-icon-id="' + esc(id || 'fallback') + '"' + style + ' role="img" aria-label="' + name + ' Logo" title="' + name + '">' + image + fallback + '</div>';
+  const cls = extraClass ? 'app-icon ' + esc(extraClass) : 'app-icon';
+  return '<div class="' + cls + '" data-icon-id="' + esc(id || 'fallback') + '"' + style + ' role="img" aria-label="' + name + ' Logo" title="' + name + '">' + image + fallback + '</div>';
+}
+
+function moduleLogoSrc() {
+  const brandImg = document.querySelector('.brand img');
+  return (brandImg && brandImg.getAttribute('src')) || 'logo.png';
+}
+
+function sourceIconMarkup(source, extraClass = '') {
+  if (!source || source.kind === 'all') {
+    const cls = extraClass ? 'source-icon all ' + esc(extraClass) : 'source-icon all';
+    return '<span class="' + cls + '" aria-hidden="true">❖</span>';
+  }
+  if (source.kind === 'module') {
+    const cls = extraClass ? 'source-icon module ' + esc(extraClass) : 'source-icon module';
+    return '<span class="' + cls + '" aria-hidden="true"><img class="source-icon-img" src="' + esc(moduleLogoSrc()) + '" alt=""></span>';
+  }
+  const app = (currentApps || []).find(item => item && item.id === source.id) || { id: source.id, name: source.label || source.id };
+  const cls = extraClass ? 'mini ' + extraClass : 'mini';
+  return appIconMarkup(app, cls);
+}
+
+function taskActionSlug(command) {
+  const cmd = String(command || '').trim();
+  if (!cmd) return '';
+  if (cmd.includes('uninstall.sh')) return 'module-uninstall';
+  if (/(?:^|\s)(?:ksud\s+module\s+install|magisk\s+--install-module)/.test(cmd)) return 'module-update';
+  const m = cmd.match(/(?:^|\s)(?:\S*\/)?ancli\s+([a-z0-9_-]+)(?:\s+(.*))?$/i);
+  if (!m) return cmd.includes('container') ? 'container' : '';
+  const sub = m[1].toLowerCase();
+  const rest = m[2] || '';
+  if (sub === 'check' && /(?:^|\s)--app(?:=|\s+)[a-z0-9._-]+/i.test(rest)) return 'app-check';
+  return sub;
+}
+
+function taskSourceInfo(task) {
+  const cmd = String(task && task.command || '').trim();
+  const m = cmd.match(/(?:^|\s)(?:\S*\/)?ancli\s+([a-z0-9_-]+)(?:\s+(.*))?$/i);
+  let appId = '';
+  if (m) {
+    const sub = m[1].toLowerCase();
+    const rest = m[2] || '';
+    const appFlag = rest.match(/(?:^|\s)--app(?:=|\s+)([a-z0-9._-]+)/i);
+    if (sub === 'check' && appFlag) {
+      appId = appFlag[1];
+    } else if (['install', 'update', 'uninstall', 'config'].includes(sub)) {
+      appId = task.scope || (rest.split(/\s+/).find(tok => tok && !tok.startsWith('-')) || '');
+    }
+  }
+  if (!appId && task && task.scope) appId = String(task.scope);
+  if (appId) {
+    const app = (currentApps || []).find(item => item && item.id === appId) || null;
+    const label = (app && app.name) || appId;
+    return { key: 'app:' + appId, kind: 'app', id: appId, label, app };
+  }
+  return { key: 'module', kind: 'module', id: 'module', label: uiText('sourceModule') };
+}
+
+function taskReadableLabel(task) {
+  const source = taskSourceInfo(task);
+  const slug = taskActionSlug(task && task.command);
+  const actionKeyMap = {
+    'app-check': 'checkUpdate',
+    install: 'install',
+    update: 'update',
+    uninstall: 'uninstall',
+    config: 'config',
+    check: 'check',
+    'check-module': 'moduleCheckAction',
+    repair: 'repair',
+    reset: 'factoryResetAction',
+    container: 'containerInstallAction',
+    'module-update': 'moduleUpdateAction',
+    'module-uninstall': 'uninstallModuleAction',
+  };
+  const key = actionKeyMap[slug];
+  const actionText = key ? uiText(key) : '';
+  if (source.kind === 'app') {
+    if (actionText && actionText !== key) return source.label + ' · ' + actionText;
+    return task.label || source.label;
+  }
+  if (actionText && actionText !== key) return actionText;
+  return task.label || source.label;
+}
+
+function formatVersionTag(ver) {
+  const s = String(ver || '').trim();
+  if (!s || s === 'unknown') return '';
+  return /^v/i.test(s) ? s : ('v' + s);
+}
+
+function summarizeTaskJsonObject(slug, data) {
+  if (!data || typeof data !== 'object') return null;
+  if ((slug === 'app-check' || slug === 'check') && Array.isArray(data.apps)) {
+    const out = [];
+    if (!data.apps.length) {
+      out.push('[!] ' + (uiLang === 'en' ? 'No matching installed apps returned.' : '未返回匹配的应用检查结果。'));
+      return out;
+    }
+    for (const a of data.apps) {
+      const name = (a && (a.name || a.id)) || '?';
+      const local = formatVersionTag(a && a.installed_version) || (uiLang === 'en' ? 'unknown' : '未知');
+      const cloud = formatVersionTag(a && a.cloud_version);
+      if (a && (a.integrity_ok === false || a.active === false)) {
+        out.push('[!] ' + name + ': ' + (uiLang === 'en'
+          ? ('Executable missing or integrity issue (local ' + local + ')')
+          : ('可执行文件缺失或完整性异常（本地 ' + local + '）')));
+      } else if (a && a.cloud_error) {
+        out.push('[!] ' + name + ': ' + (uiLang === 'en'
+          ? ('Check failed - ' + a.cloud_error)
+          : ('更新检查失败: ' + a.cloud_error)));
+      } else if (a && a.update_available) {
+        out.push('✓ ' + name + ': ' + (uiLang === 'en'
+          ? ('Update available ' + local + ' -> ' + (cloud || '?'))
+          : ('发现官方新版本 ' + local + ' -> ' + (cloud || '?'))));
+      } else if (a && a.cloud_checked && cloud) {
+        out.push('✓ ' + name + ': ' + (uiLang === 'en'
+          ? ('Up to date (' + local + ', official ' + cloud + ')')
+          : ('已是最新版本（本地 ' + local + '，官方 ' + cloud + '）')));
+      } else if (a && a.cloud_source === 'none') {
+        out.push('[i] ' + name + ': ' + local + (uiLang === 'en' ? ' (no official update API)' : '（无官方版本查询接口）'));
+      } else {
+        out.push('[i] ' + name + ': ' + local + (cloud ? ' / ' + cloud : ''));
+      }
+    }
+    if (data.apps.length > 1) {
+      out.push('[i] ' + (uiLang === 'en'
+        ? ('Checked ' + data.apps.length + ' apps · updates ' + (data.updates || 0) + ' · failed ' + (data.failed || 0))
+        : ('共检查 ' + data.apps.length + ' 个应用 · 可更新 ' + (data.updates || 0) + ' · 失败 ' + (data.failed || 0))));
+    }
+    return out;
+  }
+  if (slug === 'check-module' && (data.status !== undefined || data.current_version !== undefined)) {
+    const ch = data.channel === 'beta' ? 'Beta' : (uiLang === 'en' ? 'Stable' : '正式主线');
+    if (data.status === 'error') {
+      return ['[!] AnCLI (' + ch + '): ' + (uiLang === 'en' ? 'Module update check failed' : '模块更新检查失败') + (data.error ? ' - ' + data.error : '')];
+    }
+    if (data.has_update) {
+      return ['✓ AnCLI (' + ch + '): ' + (uiLang === 'en' ? 'Update available ' : '发现新版本 ') +
+        (data.current_version || '?') + ' -> ' + (data.latest_version || '?') +
+        (data.latest_version_code ? ' (Build ' + data.latest_version_code + ')' : '')];
+    }
+    return ['✓ AnCLI (' + ch + '): ' + (uiLang === 'en' ? 'Up to date' : '已是最新版本') +
+      ' (' + (data.current_version || data.latest_version || '?') + ')'];
+  }
+  return null;
+}
+
+function formatTaskLogLines(task, lines) {
+  const list = Array.isArray(lines) ? lines : [];
+  const slug = taskActionSlug(task && task.command);
+  if (!['app-check', 'check', 'check-module'].includes(slug)) return list;
+  const out = [];
+  for (const rawLine of list) {
+    const line = String(rawLine || '');
+    const trimmed = line.trim();
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        const formatted = summarizeTaskJsonObject(slug, parsed);
+        if (formatted) {
+          out.push(...formatted);
+          continue;
+        }
+      } catch (_) { /* keep original line */ }
+    }
+    out.push(line);
+  }
+  return out;
 }
 
 function buildContainerInitCardHtml() {
@@ -3288,6 +3781,8 @@ function renderApps(apps) {
         if (dshBackendState === 'running') {
           btns.push('<button class="btn xs primary" data-act="dsh-open">' + esc(uiText('openWeb')) + '</button>');
           btns.push('<button class="btn xs" data-act="dsh-stop">' + (uiLang === 'en' ? 'Stop backend' : '停止后端') + '</button>');
+        } else if (dshBackendState === 'occupied') {
+          btns.push('<button class="btn xs" disabled>' + esc(uiText('dshOccupied')) + '</button>');
         } else if (dshBackendState === 'unresponsive') {
           btns.push('<button class="btn xs primary" data-act="dsh-restart">' + (uiLang === 'en' ? 'Restart backend' : '重启后端') + '</button>');
           btns.push('<button class="btn xs" data-act="dsh-stop">' + (uiLang === 'en' ? 'Stop backend' : '停止后端') + '</button>');
@@ -3341,7 +3836,12 @@ async function toggleAppLog(id, button) {
   try {
     const r = await execCmd('cat ' + shQuote(task.logFile) + ' 2>/dev/null');
     const text = strip(r.stdout || '').trim();
-    pane.textContent = text || (taskUnresolved(task) ? '' : uiText('historyEmpty'));
+    if (text) {
+      const lines = text.split(/\r?\n/).filter(Boolean);
+      pane.textContent = formatTaskLogLines(task, lines).join('\n');
+    } else {
+      pane.textContent = taskUnresolved(task) ? '' : uiText('historyEmpty');
+    }
     pane.scrollTop = pane.scrollHeight;
   } catch (e) { pane.textContent = String(e); }
 }
@@ -3513,6 +4013,7 @@ async function doUninstall(id) {
 }
 
 async function doLaunch(id) {
+  if (id === 'dsh') return doDshBackendAction(dshBackendState === 'running' ? 'open' : 'start');
   const app = currentApps.find(a => a.id === id);
   if (!app || !app.launch || app.launch.mode !== 'web' || !app.launch.command) {
     toast(uiLang === 'en' ? 'This tool must be launched from a terminal' : '该工具需要在终端中启动', 'err');
@@ -3520,23 +4021,8 @@ async function doLaunch(id) {
   }
   const release = setAppBusy(id, true, (uiLang === 'en' ? 'Starting ' : '启动 ') + app.name + '…');
   try {
-    let url = '';
-    if (id === 'dsh') {
-      if (await dshPortInUse()) {
-        url = await dshUrlFromLog();
-        if (!url) throw new Error(uiLang === 'en' ? 'Port 3080 is in use by dsh without a saved token URL. Stop the old dsh web instance in terminal and retry.' : '3080 已被已有 dsh 服务占用，但没有找到上次的 token URL。请先在终端结束旧的 dsh web，再重试。');
-        logLine(uiLang === 'en' ? 'Detected running dsh web service; reusing existing instance.' : '检测到已有 dsh web 服务，复用现有实例。', 'dim');
-      } else {
-        const logFile = await runDetached(app.launch.command);
-        url = await waitForDshUrl(logFile, 15000);
-        if (!url) throw new Error((uiLang === 'en' ? 'dsh startup timed out; check ' : 'dsh 服务启动超时，请查看 ') + logFile);
-      }
-      await openAndroidUrl(url);
-      toast(uiLang === 'en' ? 'dsh Web UI opened' : 'dsh Web UI 已打开');
-    } else {
-      await runDetached(app.launch.command);
-      toast((app.launch.label || (uiLang === 'en' ? 'Launch' : '启动')) + (uiLang === 'en' ? ' requested' : '已请求'));
-    }
+    await runDetached(app.launch.command);
+    toast((app.launch.label || (uiLang === 'en' ? 'Launch' : '启动')) + (uiLang === 'en' ? ' requested' : '已请求'));
   } catch (e) {
     toast(uiLang === 'en' ? 'Launch failed; see output' : '启动失败，见输出', 'err');
     logLine(String(e), 'err');
@@ -3546,30 +4032,41 @@ async function doLaunch(id) {
 }
 
 async function doDshBackendAction(action) {
-  if (action === 'open') {
-    if (dshBackendState !== 'running' || !dshBackendUrl) {
-      await refreshDshBackendState();
-      if (dshBackendState !== 'running' || !dshBackendUrl) {
-        toast(uiLang === 'en' ? 'DSH backend is not ready' : 'DSH 后端尚未就绪', 'err');
+  if (dshBusy) return;
+  const target = dshSessionId;
+  dshBusy = true;
+  ++dshRevision;
+  try {
+    if (action === 'open') {
+      await refreshDshBackendState(false, true);
+      if (dshBackendState !== 'running' || target !== dshSessionId) {
+        toast(uiText('dshChanged'), 'err');
         return;
       }
-    }
-    try {
       await openAndroidUrl(dshBackendUrl);
-      toast(uiLang === 'en' ? 'DSH Web UI opened' : 'dsh Web UI 已打开');
-    } catch (e) { toast(String(e), 'err'); }
-    return;
+      toast(uiLang === 'en' ? 'Browser launch requested' : '已请求浏览器打开 dsh');
+      return;
+    }
+    await changeDshBackend(action, target);
+  } catch (e) {
+    toast(uiLang === 'en' ? 'Could not open DSH' : '无法打开 DSH', 'err');
+  } finally {
+    dshBusy = false;
+    renderApps(currentApps);
   }
+}
+
+async function changeDshBackend(action, target) {
   const starting = action === 'start';
   dshBackendState = starting ? 'starting' : 'stopping';
   dshBackendUrl = '';
   renderApps(currentApps);
   logLine(uiLang === 'en' ? ((starting ? 'Starting' : 'Stopping') + ' DSH backend…') : ((starting ? '启动' : '停止') + ' DSH 后端…'), 'dim');
   try {
-    if (action === 'stop' || action === 'restart') await stopDshBackend();
+    if (action === 'stop' || action === 'restart') await stopDshBackend(target);
     if (action === 'stop') {
-      dshBackendState = 'stopped';
-      dshBackendUrl = '';
+      await refreshDshBackendState(false, true);
+      if (dshSessionId) throw new Error(uiText('dshChanged'));
       logLine(uiLang === 'en' ? '✓ DSH backend stopped' : '✓ DSH 后端已停止', 'ok');
       toast(uiLang === 'en' ? 'DSH backend stopped' : 'DSH 后端已停止');
       return;
@@ -3577,23 +4074,24 @@ async function doDshBackendAction(action) {
     if (action === 'start' || action === 'restart') {
       dshBackendState = 'starting';
       renderApps(currentApps);
-      await startDshBackend();
+      const startedId = await startDshBackend();
+      await refreshDshBackendState(false, true);
+      if (dshSessionId !== startedId) throw new Error(uiText('dshChanged'));
     }
-    await refreshDshBackendState(false);
     if (dshBackendState === 'running') toast(uiLang === 'en' ? 'DSH backend is ready. Open Web UI is now available.' : 'DSH 后端已就绪，现在可以打开 Web UI');
     else toast(uiLang === 'en' ? 'DSH backend did not become ready' : 'DSH 后端未能就绪，请检查输出日志', 'err');
   } catch (e) {
-    dshBackendState = (await dshPortInUse().catch(() => false)) ? 'unresponsive' : 'stopped';
+    await refreshDshBackendState(false, true);
     logLine(String(e), 'err');
-    if (action === 'stop' && dshBackendState === 'stopped') {
+    if (target && dshSessionId && dshSessionId !== target) {
+      toast(uiText('dshChanged'), 'err');
+    } else if (action === 'stop' && dshBackendState === 'stopped') {
       toast(uiLang === 'en' ? 'DSH process stopped; cleanup needs attention' : 'DSH 进程已停止，但清理步骤未完成，请查看输出', 'err');
     } else if (action === 'stop' && (e?.dshStopPending || String(e).includes('仍在后台执行'))) {
       toast(uiLang === 'en' ? 'DSH backend is still stopping in the background' : 'DSH 后端仍在后台停止，页面可继续操作');
     } else {
       toast(uiLang === 'en' ? 'DSH backend action failed; see output' : 'DSH 后端操作失败，请查看输出', 'err');
     }
-  } finally {
-    renderApps(currentApps);
   }
 }
 
@@ -4649,6 +5147,8 @@ document.getElementById('stopTaskConfirm').onclick = async () => {
 document.addEventListener('click', event => {
   const stopButton = event.target.closest('[data-task-stop]');
   if (stopButton) { promptStopTask(stopButton.dataset.taskStop); return; }
+  const dismissButton = event.target.closest('[data-task-dismiss]');
+  if (dismissButton) { dismissTaskFeedback(dismissButton.dataset.taskDismiss); return; }
   if (event.target.closest('[data-task-refresh]')) { void refreshTaskStatus(); return; }
   const button = event.target.closest('[data-task-log]');
   if (!button) return;
@@ -5339,6 +5839,7 @@ document.addEventListener('keydown', e => {
   else if (document.getElementById('memoryOverlay').classList.contains('show')) closeMemoryPrompt();
 });
 
+document.getElementById('btnCloseAllTasks').onclick = () => { void closeAllCompletedTasks(); };
 document.getElementById('btnLogClear').onclick = () => {
   logEl().innerHTML = '';
   logLines = 0;

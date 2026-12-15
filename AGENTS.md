@@ -6,9 +6,18 @@ Welcome, fellow AI Assistant. If you are reading this, you have been tasked with
 AnCLI is a unified, systemless environment manager and plugin-based installer designed to bring full Linux command-line tools (like Node.js, Go, or Python-based AI agents) to rooted Android devices.
 Because Android uses the Bionic C library, native Linux binaries often crash. AnCLI solves this by using `proot` to run a pure Ubuntu `glibc` base system transparently on Android.
 
-## 当前交接（2026-12-04，v1.2.676-beta）
+## 当前交接（2026-12-15，v1.2.678）
 
-- 当前源码与测试版模块包为 `v1.2.676-beta`、`versionCode=87`；`update.json` 仍保持指向稳定版 `v1.2.671`（`versionCode=82`），待测试验证后再发布正式版同步。
+- 当前稳定版为 `v1.2.678`，`versionCode=90`，更新清单与正式包 `ancli-90-v1.2.678.zip` 同步。
+- dsh 插件依赖热补丁已在 678 beta 平板上单独部署，原 Download ZIP 不含此补丁。安装、更新、repair 先检查 Node 与 pnpm。dsh 的 scrubbedParentEnv 会过滤含 KEY 的变量，Git 环境覆盖需用单变量 GIT_CONFIG_PARAMETERS，避免只剩 GIT_CONFIG_COUNT。用户已确认平板热补丁实测通过，修复纳入正式版。
+- 此前构建的本地测试包 `ancli-89-v1.2.678-beta.zip` 是旧测试包。设备 Download 中的 ZIP 与运行副本分开核对，不能据此认定已升级。
+- DSH 由 `dsh-web-control.sh status` 返回核验后的任务 ID。启动轮询跟踪该 ID，停止传入点击时的 ID。浏览器交接地址保存在当前会话私有的 `.log.url` 中，普通日志脱敏。HTTP 就绪不等于浏览器已认证。保留 dsh v0.3.0-rc.2 校验后提交同源页面的交接。
+- 宿主与 Python 共用 `operations.jsonl.lock`。Android mksh 下使用 `flock -x 0 <&9`，直接传 fd 9 会报 Bad file descriptor。平板隔离测试已验证跨进程竞争、112 条记录无丢失及同 ID 更新。Windows Git Bash 的锁替身只验证流程。
+- 系统代理探测确认关闭时同时清缓存和继承变量。探测不可用时仅回退到一小时内的缓存。WebUI 归档失败保留原任务，更新应用时仅合并版本和时间字段。
+
+- **统一操作流水与 `ancli logs` 一键诊断**（`src/ancli-core.py`、`src/module/system/bin/ancli`、`src/module/container-bootstrap.sh`、`src/module/module-update.sh`、`src/module/webroot/index.html`、`tests/test_ancli_logs.py`）：将 CLI、WebUI 与宿主侧容器/模块更新操作写入 `/data/local/tmp/ancli/operations.jsonl`（滚动保留 200 条，随 `ancli reset` 清理）；自动脱敏 `--set KEY=VALUE`、`API_KEY`/`TOKEN`/`SECRET`/`PASSWORD`、URL 账密与 `?token=` 参数，并过滤正常 `--json` 响应体避免误报。新增 `ancli logs [--json] [--failed] [--source=<id>] [--tail=N] [--lines=N] [--raw] [--clear]` 聚合输出环境状态、应用更新/完整性异常、操作流水及现存 `.webui_*.log*` 尾部；Ubuntu rootfs 缺失时由宿主脚本兜底，WebUI 删除或一键全关已完成任务前先调用 `container-bootstrap.sh archive-tasks` 归档。
+- **WebUI 通知栏与终端日志分类优化**（`src/module/webroot/index.html`）：顶部 `.task-feedback` 增加来源图标、时间戳与可持久化隐藏的 `×` 删除按钮（`localStorage` `ancli_dismissed_feedback_v1`），窄屏保持单行右对齐；较新的 `lastCheck` 成功且 `lastCheckFailed === 0` 时自动消除过期全局 `check` 失败通知，单应用 `check --app=<id>` 归入 `app:<id>` 槽位。底部 `#taskConsole` 新增 `#logSources` 来源分类筛选栏（`全部` / `AnCLI 模块` `logo.png` / 各应用图标）、非嵌套 `.log-tab-item` 标签与「一键全关」按钮（`closeAllCompletedTasks()`），并在展示层格式化 `check --app=<id> --json` 与 `check-module --json` 为可读摘要。
+- **修复代理缓存复活**（`src/module/ancli_env.sh`、`src/module/service.sh`）：清空已失效 `.proxy_cache` 时同步清理 `.proxy_cache_last` 并修正开机清空逻辑，避免在未开代理或直连网络下从旧缓存复活死代理导致更新检查失败。
 - 升级 PRoot 构建基线至 `v5.5.0`（`scripts/build_proot_ci.sh`）：补齐 `PR_clone3`（syscall 435）与 `PR_fchmodat2` 支持，解决 Ubuntu 24.04（`glibc 2.39`）在 Linux 5.15+ 内核下用 `clone3()` 创建线程时 PRoot `new_child()` 将 `clone_flags` 误置为 `0`、为工作线程复制独立 `Heap` 导致跨线程 `brk()`/`mremap()` 状态分裂并引发 `npm install -g @openai/codex` 报 `malloc(): invalid size (unsorted)` / `double free or corruption (out)` 崩溃的问题；同时适配 `v5.5.0` 的 `WITHOUT_PYTHON=1`、`LD_CMD` 与 `PKG_CONFIG` 桩脚本。
 - 修复 NDK 静态编译 PRoot 在 Android ARM64 Bionic 下崩溃的问题：`scripts/build_proot_ci.sh` 通过 `tls_align.c`（`-fno-emulated-tls -ftls-model=local-exec` 编译 `__attribute__((aligned(64), used)) __thread unsigned char ancli_bionic_tls_align_guard[64] = { 1 }` 并显式链接）强制 `ld.lld` 生成 `PT_TLS p_align >= 64` 且 `p_vaddr % p_align == 0` 的二进制，并在 CI 中对 `arm64`/`x86_64` 产物执行 ELF `PT_TLS` 断言校验，根治 `executable's TLS segment is underaligned: alignment is 8, needs to be at least 64 for ARM64 Bionic` (`Aborted`, exit 134)。
 - 优化刷入清理交互（`src/module/customize.sh`）：确认清理旧容器和配置时在执行 `rm -rf "$ANCLI_DIR"` 前先打印 `正在清除旧容器、已安装工具与配置，请稍候...` 避免卡顿错觉；无已有配置或清理完成进入 `选择容器安装方式` 时仅显示 `1. 现在安装容器` 与 `2. 稍后在 WebUI 安装`，不再显示不适用的 `返回上一步（保留数据并停止刷入）`。
@@ -24,7 +33,7 @@ Because Android uses the Bionic C library, native Linux binaries often crash. An
 - WebUI 长任务必须通过 `nohup` 脱离 KernelSU WebUI exec 会话，并由后台 shell 写入 `.log` 和 `.exit`。
 - 应用目录当前包含 `codex-cli`，使用官方 npm 包 `@openai/codex`，并随模块打包 OpenAI 图标；图标损坏或缺失时必须回退到字母徽章。
 - Codex 启动目录：从 `/` 或不可映射目录启动时使用配置的 `default_cwd`，留空时有效目录是 `/root/.ancli-work`；从可映射目录启动则保留原 cwd。
-- 本地交付包位于仓库根目录：`ancli-78-v1.2.667.zip` 为可刷模块，四个离线容器包位于根目录供统一发布。
+- 仓库根目录保留四个 `AnCLI-Ubuntu-24.04-*.zip` 离线容器包供统一发布；可刷模块 ZIP 通过 `python scripts/build_module.py` 从 `src/module/` 构建。
 
 ## 默认实施流程（每次改动都按这个顺序）
 
@@ -47,11 +56,15 @@ $serial = '<serial>' # 替换为本次 adb devices -l 输出中的设备序列�
 adb -s $serial shell su -c '/data/adb/ksu/bin/ancli --version'
 adb -s $serial shell su -c '/data/adb/ksu/bin/ancli list --json'
 adb -s $serial shell su -c '/data/adb/ksu/bin/ancli status --json'
+adb -s $serial shell su -c '/data/adb/ksu/bin/ancli logs --json'
 
-# 热补丁：先按 helper 文件名推送，再把 helper 通过 PRoot 容器执行。
+# 热补丁：按 helper 文件名按需推送，再把 helper 通过 PRoot 容器执行。
 adb -s $serial push src/ancli-core.py /data/local/tmp/ancli-core.py.new
 adb -s $serial push src/registry.json /data/local/tmp/ancli-registry.new
 adb -s $serial push src/module/ancli_env.sh /data/local/tmp/ancli-env.sh.new
+adb -s $serial push src/module/system/bin/ancli /data/local/tmp/ancli-launcher.new
+adb -s $serial push src/module/container-bootstrap.sh /data/local/tmp/container-bootstrap.sh.new
+adb -s $serial push src/module/module-update.sh /data/local/tmp/module-update.sh.new
 adb -s $serial push src/runtime-context/AGENTS.md /data/local/tmp/ancli-runtime-context.md.new
 adb -s $serial push src/module/module.prop /data/local/tmp/ancli-module.prop.new
 adb -s $serial push src/module/service.sh /data/local/tmp/service.sh.new
@@ -117,6 +130,7 @@ When debugging paths or writing cleanup logic, refer to this exact physical mapp
 - **Pip Globals**: `/data/local/tmp/ancli/rootfs/usr/local/lib/python3.12/dist-packages/`
 - **Core Script**: `/data/local/tmp/ancli/bin/ancli-core.py`
 - **Update Cache**: `/data/local/tmp/ancli/.update_cache.json` (official latest versions from `ancli check`)
+- **Operations Log**: `/data/local/tmp/ancli/operations.jsonl` (unified CLI/WebUI/host operation, feedback, and error history; rotated to 200 entries, read via `ancli logs [--failed] [--json]`, cleared via `ancli logs --clear` or `ancli reset`)
 - **Shared Skills**: `/root/.agents/skills` inside the container (i.e. `$ROOTFS/root/.agents/skills`); `ancli skills` / `ancli repair` create it and symlink each tool's own path (`~/.claude/skills`, `~/.grok/skills`, `~/.mimocode/skills`, `~/.config/opencode/skills`, `~/.dsh/skills`) to it
 - **Magisk Module**: `/data/adb/modules/ancli/`
 - **App-data channel**: `/mnt/ancli-data` (host bind of the real `/data`, visible in the container as `/mnt/ancli-data/data/<pkg>`)
@@ -198,7 +212,7 @@ the bundled docs. Aider-style tools with no skill system use `CONVENTIONS.md` / 
 
 ## 8. Network Proxy & VPN Constraints (CRITICAL)
 - **VPN Bypass**: Android VPNs in TUN mode (e.g. Clash, v2rayNG) bypass Root (UID 0) traffic by default. If a Python or curl script runs as root and the proxy is not explicitly set, it will ignore the VPN and fail to connect to domains like `github.com`.
-- **Proxy Override**: Always parse the Android system proxy via `dumpsys connectivity`. Extract the `HttpProxy` IP and port. `ancli_env.sh` caches the result for 30 s, keeps the last successful value in `.proxy_cache_last` (used when the probe comes back empty, instead of silently going direct), and exports `no_proxy=localhost,127.0.0.1,::1` so local model servers/MCP endpoints are never tunnelled.
+- **Proxy Override**: Always parse the Android system proxy via `dumpsys connectivity`. Extract the `HttpProxy` IP and port. `ancli_env.sh` caches the result for 30 s, reuses `.proxy_cache_last` for up to one hour only if probing is unavailable, clears both caches on confirmed proxy removal, and exports `no_proxy=localhost,127.0.0.1,::1` so local model servers/MCP endpoints are never tunnelled.
 - **DNS inheritance (2026-11-13)**: the host-side `ancli_env.sh` remains the source of truth for proxy and DNS discovery. It probes Android resolvers (properties, then `dumpsys connectivity` → `DnsAddresses`) and caches them in `/data/local/tmp/ancli/.dns_cache` (refreshed hourly); `_get_android_dns()` reads that cache first. A container may run `/system/bin/getprop` or `/system/bin/dumpsys` when the wrapper exposes them and SELinux permits it, but the core must not depend on that optional path. `service.sh` performs the boot-time probe with absolute paths, writes safe fallbacks, and retries asynchronously for up to 5 minutes. Never lead `resolv.conf` with 8.8.8.8 — it is blocked or poisoned on many networks.
 - **Browser hand-off (xdg-open)**: Android's own binaries cannot execute inside the glibc guest — `/system/bin/am` fails with `cmd: inaccessible or not found` — so a container-side `xdg-open` that calls `am` looks successful (exit 0) while opening nothing. The container shim (`$ROOTFS/usr/local/bin/xdg-open`, also at `/usr/bin` + `/bin`, plus `sensible-browser`) therefore only appends URLs to `/data/local/tmp/ancli/.open_url`; the generated wrapper runs a watcher that drains that queue with `am start` on the host and prints the URL back to stderr if that fails. **The wrapper must export `BROWSER=/usr/local/bin/xdg-open`**: the npm `open` package (used by `dsh web`) prefers its own vendored freedesktop `xdg-open` over PATH and otherwise ends in `xdg-open: no method available for opening 'http://…'` (rc 3, verified on device). Re-check with `scripts/probe_open_package.py` after a dsh upgrade. The drain also prefers a real browser over the chooser (`am start -p <pkg>`, Chrome first): with no default browser set, `am start` raises "Open with", and a WebView-based pick (Via and friends) does not carry the auth cookie.
 - **`dsh web` on Android needs `SameSite=Lax`** (patched by `patch_dsh_web_cookie()`, re-applied by `ancli repair` and after installing/updating dsh). dsh authenticates by setting an HttpOnly `SameSite=Strict` cookie on the token URL and redirecting to `/`; Chrome treats a navigation started by an external app — exactly what an Android Intent is — as cross-site, drops the Strict cookie on that redirect, and the UI answers "dsh web authentication required". Typing the URL or launching from a desktop browser works, which is why upstream does not see it. The patch edits the one packaged file that carries the attribute (`…/@deepseek-ai/dsh-client-connection/lib/index.js`) and is idempotent. If a future dsh release renders differently, `scripts/probe_dsh_web_page.py` replays the token/cookie exchange against a live server.

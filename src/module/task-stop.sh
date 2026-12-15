@@ -29,7 +29,7 @@ signal_session() {
         _p=${statfile#/proc/}
         _p=${_p%/stat}
         [ "$_p" = "$$" ] || [ "$_p" = "$PPID" ] && continue
-        stat=$(cat "$statfile" 2>/dev/null) || continue
+        IFS= read -r stat 2>/dev/null < "$statfile" || continue
         rest=${stat##*) }
         set -- $rest
         if [ "${4:-}" = "$pid" ] && [ "${1:-}" != Z ]; then
@@ -44,7 +44,7 @@ group_alive() {
         _p=${statfile#/proc/}
         _p=${_p%/stat}
         [ "$_p" = "$$" ] || [ "$_p" = "$PPID" ] && continue
-        stat=$(cat "$statfile" 2>/dev/null) || continue
+        IFS= read -r stat 2>/dev/null < "$statfile" || continue
         rest=${stat##*) }
         set -- $rest
         if { [ "${3:-}" = "$pid" ] || [ "${4:-}" = "$pid" ]; } && [ "${1:-}" != Z ]; then

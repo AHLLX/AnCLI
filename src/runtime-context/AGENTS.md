@@ -1,5 +1,5 @@
 <!-- ancli:runtime-context v1 -->
-<!-- template maintained 2026-11-19 -->
+<!-- template maintained 2026-12-15 -->
 # AnCLI Runtime Context
 
 这份文件由 AnCLI 写入容器全局路径 `/root/.agents/AGENTS.md`。Codex CLI 通过 `/root/.codex/AGENTS.md` 读取同一份内容，Antigravity 通过 `/root/.gemini/AGENTS.md` 或 `/root/.gemini/GEMINI.md` 读取同一份内容；这些入口均由 AnCLI 建立为指向规范文件的软链接。它记录运行环境、路径和操作边界，属于设备运行时上下文，不是项目开发规则文件。旧版手机记忆只能作为历史参考，不能覆盖当前命令和路径探测结果。不要把 API key、cookie、token 或其他密钥写入这里。
@@ -23,7 +23,7 @@ Codex 的全局规则入口是 `/root/.codex/AGENTS.md`；AGY 的全局规则入
 <!-- ancli:first-run:pending -->
 ## 首次环境确认（按需执行）
 
-在用户进行系统开发、模块修改或排障任务时，先调用宿主侧 `ancli android probe --json` 一次性读取 Android 版本、架构、存储、网络和挂载事实，再按需调用当前容器内的 `ancli doctor --json` 与 `ancli status --json` 复核环境状态。日常通用问答或普通指令无需主动发起并发系统全量探测。
+在用户进行系统开发、模块修改或排障任务时，先调用宿主侧 `ancli android probe --json` 一次性读取 Android 版本、架构、存储、网络和挂载事实，再按需调用当前容器内的 `ancli doctor --json`、`ancli status --json` 与 `ancli logs --failed --json` 复核环境状态及最近操作报错。日常通用问答或普通指令无需主动发起并发系统全量探测。
 若需固化环境探测结果，可检查挂载与常用宿主命令后执行 `ancli agent-init --finalize`，由 AnCLI 将探测结果记录并删除本节。以后以实测内容为准。
 
 <!-- ancli:first-run:end -->
@@ -68,7 +68,7 @@ Codex 的全局规则入口是 `/root/.codex/AGENTS.md`；AGY 的全局规则入
 
 ## 工作指导
 
-1. 普通日常对话与代码任务无需每次执行全套探测；仅当任务涉及 Android 宿主开发、模块修改或系统排障时，优先调用 `ancli android probe --json` 一次性读取宿主事实，再按需复核 `ancli doctor --json` 与 `ancli status --json`，确认当前目录、Android 宿主事实、rootfs、应用数据通道和工具状态。
+1. 普通日常对话与代码任务无需每次执行全套探测；仅当任务涉及 Android 宿主开发、模块修改或系统排障时，优先调用 `ancli android probe --json` 一次性读取宿主事实，再按需复核 `ancli doctor --json`、`ancli status --json` 与 `ancli logs --failed --json`，确认当前目录、Android 宿主事实、rootfs、应用数据通道、最近报错和工具状态。
 2. 把 `/root` 当作容器私有 HOME；把 `/sdcard`、`/storage/emulated/0` 当作手机共享存储；把 `/mnt/ancli-data/data/<包名>` 当作跨 App 读取真实 `/data` 的入口。
 3. 从 `/` 或不可映射目录启动工具时使用上面的默认工作目录；要修改它，运行 `ancli config --set default_cwd=/绝对路径`。留空会恢复内置回退目录 `/root/.ancli-work`。
 4. 使用 `ancli config <app_id>` 或管理器 WebUI 配置 API key、代理和 endpoint。不要把密钥写入 `AGENTS.md`、skills、wrapper、shell 历史或提交内容。
@@ -89,6 +89,8 @@ Codex 的全局规则入口是 `/root/.codex/AGENTS.md`；AGY 的全局规则入
 ```sh
 ancli status --json
 ancli doctor --json
+ancli logs
+ancli logs --failed --json
 ancli list --json
 ancli check
 ancli config --json
@@ -111,4 +113,5 @@ ancli repair
 - 工具安装和版本来源由 `registry.json` 定义；优先修改 registry 数据，不要为单个工具复制核心分支。
 - wrapper 必须保持完整 Android bind、TTY 恢复、代理/DNS 继承和 `/mnt/ancli-data` 通道。
 - `--json` stdout 必须只有 JSON；诊断写 stderr。
+- 统一操作与报错流水保存在 `/data/local/tmp/ancli/operations.jsonl`，可通过 `ancli logs [--failed] [--json]` 一次查看（包含已归档的 WebUI 任务摘要及脱敏错误，不包含密钥值）。
 - 模块管理器卸载和 WebUI 彻底卸载都会删除 rootfs、安装状态、密钥和配置；需要保留时先备份。覆盖更新不应删除现有容器。

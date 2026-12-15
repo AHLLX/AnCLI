@@ -830,12 +830,17 @@ class TestUpdateCheckFlow:
         registry = self._env(tmp_path, monkeypatch)
         core.save_installed({"claude-code": {"name": "Claude Code", "executable": "claude",
                                              "installed_version": "2.1.226", "env": {}}})
-        monkeypatch.setattr(core, 'run_cmd', lambda cmd: True)
+        def concurrent_config(cmd):
+            core._mutate_installed(lambda db: db["claude-code"].update(configured_env=["HTTP_PROXY"]))
+            return True
+
+        monkeypatch.setattr(core, 'run_cmd', concurrent_config)
         monkeypatch.setattr(core, '_probe_installed_version', lambda app, reg=None: '2.1.283')
         monkeypatch.setattr(core, '_http_json', lambda url, timeout=15: {'tag_name': 'v2.1.283'})
 
         assert core.update_app('claude-code', registry) is True
         installed = core.load_installed()
+        assert installed["claude-code"]["configured_env"] == ["HTTP_PROXY"]
         assert installed['claude-code']['installed_version'] == '2.1.283'
         assert installed['claude-code']['version_verified'] is True
         capsys.readouterr()
@@ -1757,6 +1762,31 @@ class TestDshCookiePatch:
 
     def test_reports_nothing_when_dsh_is_absent(self, tmp_path, monkeypatch):
         monkeypatch.setattr(core, "ROOTFS", str(tmp_path))
+        assert core.patch_dsh_web_cookie(verbose=False) == []
+
+    def test_patches_browser_handoff_in_new_auth_package(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(core, "ROOTFS", str(tmp_path))
+        package = tmp_path / "usr/local/lib/node_modules/@deepseek-ai/dsh-host-authentication-token/lib"
+        package.mkdir(parents=True)
+        target = package / "index.js"
+        target.write_text(
+            '''const cookie = "HttpOnly; SameSite=Lax";
+res.writeHead(303, {
+    "accept-ch": BROWSER_DEVICE_HINTS,
+    "cache-control": "no-store",
+    "location": "./",
+    "referrer-policy": "no-referrer",
+    "set-cookie": superseded.length === 0 ? minted : [minted, ...superseded]
+});
+res.end();
+''',
+            encoding="utf-8",
+        )
+        assert len(core.patch_dsh_web_cookie(verbose=False)) == 1
+        updated = target.read_text(encoding="utf-8")
+        assert 'ancliBrowserLaunch ? 200 : 303' in updated
+        assert 'content="0;url=./"' in updated
+        assert '"set-cookie": superseded.length === 0 ? minted : [minted, ...superseded]' in updated
         assert core.patch_dsh_web_cookie(verbose=False) == []
 
 
@@ -3308,7 +3338,11 @@ class TestWrapperFailFastAndPRootFaccessat2:
         monkeypatch.setattr(core, "_deploy_agy_host_bash_compat", lambda verbose=False: [])
         monkeypatch.setattr(core, "_write_resolv_conf", lambda: None)
 
+        deps = []
+        monkeypatch.setattr(core, "_ensure_node_runtime", lambda: True)
+        monkeypatch.setattr(core, "_ensure_dsh_pnpm", lambda: deps.append("pnpm") or True)
         core.repair_env({"apps": {}})
+        assert deps == ["pnpm"]
         capsys.readouterr()
         assert (os.path.abspath(str(dsh_bin)), 0o755) in chmod_calls
         assert (os.path.abspath(str(local_tool)), 0o755) in chmod_calls
@@ -3361,3 +3395,25 @@ class TestWrapperFailFastAndPRootFaccessat2:
         assert "p_align >= 64" in ci_script
         assert "_bootstrap_install_runtime_file" in bootstrap_script
         assert "_service_sync_binary" in service_script
+
+def test_dsh_pnpm_checks_after_install_and_reuses(tmp_path, monkeypatch):
+    monkeypatch.setattr(core, "ANCLI_DIR", str(tmp_path))
+    results = iter([(False, ""), (True, "11.29.1\n"), (True, "11.29.1"), (False, ""), (False, "")])
+    monkeypatch.setattr(core, "_capture_cmd", lambda *a, **kw: next(results))
+    calls = []
+    monkeypatch.setattr(core, "run_cmd", lambda cmd: calls.append(cmd) or True)
+    assert core._ensure_dsh_pnpm()
+    assert core._ensure_dsh_pnpm()
+    assert len(calls) == 1 and "pnpm@" in calls[0] and core.validate_cmd(calls[0])
+    assert not core._ensure_dsh_pnpm()
+
+
+def test_dsh_missing_pnpm_stops_before_install_or_update(monkeypatch):
+    monkeypatch.setattr(core.shutil, "which", lambda exe: "/usr/bin/" + exe)
+    monkeypatch.setattr(core, "load_installed", lambda: {"dsh": {}})
+    monkeypatch.setattr(core, "_ensure_node_runtime", lambda: True)
+    monkeypatch.setattr(core, "_ensure_dsh_pnpm", lambda: False)
+    monkeypatch.setattr(core, "run_cmd", lambda cmd: pytest.fail(cmd))
+    app = {"install_cmd": "npm install -g dsh", "update_cmd": "npm update -g dsh"}
+    assert not core._install_proot("dsh", app)
+    assert not core.update_app("dsh", {"apps": {"dsh": app}})

@@ -11,7 +11,7 @@ AnCLI uses a single, unified execution backend based on **PRoot** to run Linux c
 ```
 Host Shell
     → Wrapper (/data/adb/ksu/bin/<tool>)
-        → proot v5.4.0 (official static build, user-space chroot)
+        → proot v5.5.0 (static build from CI, user-space chroot)
             → Ubuntu 24.04 glibc rootfs (/data/local/tmp/ancli/rootfs/)
                 → Installed tool (Python package, standalone binary, or dsh Node/npm package)
 ```
@@ -50,7 +50,7 @@ AnCLI is packaged as a standard Magisk/KernelSU/APatch module.
 | :--- | :--- | :--- |
 | **`customize.sh`** | Flashed in manager | Bootstraps PRoot and Ubuntu rootfs, installs APT dependencies. |
 | **`service.sh`** | Late start boot hook | Restores container DNS (`resolv.conf`) and permissions. |
-| **`uninstall.sh`** | Module uninstalled | Kills AnCLI PRoot processes and removes dynamic wrappers; preserves the container and user state by default, with `/data/local/tmp/ancli_force_purge` as the explicit full-purge flag. |
+| **`uninstall.sh`** | Module uninstalled | Kills AnCLI PRoot processes, removes `/data/local/tmp/ancli` (container, secrets, config, logs) and injected host wrappers, and marks the module directory for manager removal on reboot. |
 
 ---
 
@@ -173,5 +173,6 @@ exit $_ancli_rc
 - **Command Whitelist**: Restricts execution inside the container to trusted prefixes (`pip`, `npm`, `apt-get`, `apt`, `curl`, `rm`, `agy`, `bash`, `sh`, `env`) and blocks shell operators (`;`, `>`, `<`, `&`, newline, `$()`, backticks).
 - **File Overwrite Protection**: Inodes and database paths like `installed.json` are forcefully deleted before recreating, preventing local permission lock errors (`[Errno 13] Permission denied`) from conflicting host users.
 - **Credential Separation**: API keys stay in per-tool `secrets/<tool>.env` files with mode 0600; generated 755 wrappers contain only the source command, not secret values.
-- **Machine-readable Output**: JSON commands redirect Python and child-process diagnostics to stderr so stdout remains parseable by the WebUI.
-- **Data-preserving Uninstall**: `uninstall.sh` keeps the rootfs, install database, secrets and caches by default; create `/data/local/tmp/ancli_force_purge` before removal only when a full purge is intended.
+- **Machine-readable Output**: JSON commands (`status`, `list`, `check`, `doctor`, `logs`) redirect Python and child-process diagnostics to stderr so stdout remains parseable by the WebUI and automation.
+- **Unified Operation History**: Mutating/diagnostic CLI, WebUI, and host-bootstrap actions append secret-scrubbed summaries and extracted errors to `/data/local/tmp/ancli/operations.jsonl`, surfaced alongside `.update_cache.json` issues and `.webui_*.log*` tails via `ancli logs [--failed] [--json]`.
+- **Clean Full Uninstall**: Both root-manager uninstall (`uninstall.sh`) and WebUI full module uninstall purge `/data/local/tmp/ancli` and AnCLI-owned host wrappers while leaving `/mnt/ancli-data` safe (unmounted via `umount -l` / `rmdir`, never recursively deleted).

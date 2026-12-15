@@ -38,6 +38,7 @@ jobs = [
     (f"{STAGE}/node-setup.sh.new", f"{ANCLI}/node-setup.sh", 0o755),
     (f"{STAGE}/task-stop.sh.new", f"{ANCLI}/task-stop.sh", 0o755),
     (f"{STAGE}/dsh-web-control.sh.new", f"{ANCLI}/dsh-web-control.sh", 0o755),
+    (f"{STAGE}/module-update.sh.new", f"{ANCLI}/module-update.sh", 0o755),
     (f"{STAGE}/bash-host-compat.new", f"{ANCLI}/bash-host-compat", 0o755),
     # Module copies: what a reflash would deploy, so the on-device module stays
     # consistent with the running core (overwritten by the next flash anyway).
@@ -58,6 +59,7 @@ jobs = [
     (f"{STAGE}/node-setup.sh.new", f"{MOD}/node-setup.sh", 0o755),
     (f"{STAGE}/task-stop.sh.new", f"{MOD}/task-stop.sh", 0o755),
     (f"{STAGE}/dsh-web-control.sh.new", f"{MOD}/dsh-web-control.sh", 0o755),
+    (f"{STAGE}/module-update.sh.new", f"{MOD}/module-update.sh", 0o755),
     (f"{STAGE}/bash-host-compat.new", f"{MOD}/ancli/bash-host-compat", 0o755),
     (f"{STAGE}/customize.sh.new", f"{MOD}/customize.sh", 0o755),
     (f"{STAGE}/uninstall.sh.new", f"{MOD}/uninstall.sh", 0o755),

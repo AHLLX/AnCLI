@@ -550,6 +550,80 @@ def test_m2_shell_invariants_service_ancli_env_dsh_network_uninstall(tmp_path):
     assert r_direct.returncode == 0, r_direct.stderr
     assert r_direct.stdout.strip() == "|||localhost,127.0.0.1,::1,0.0.0.0"
 
+    # ancli_env.sh system mode: when dumpsys connectivity confirms no HttpProxy, stale .proxy_cache_last must be purged and not reused
+    (cfg_dir / ".ancli-config.json").write_text(
+        json.dumps({"proxy_mode": "system", "proxy_url": ""}, indent=2) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    sys_fakebin = tmp_path / "sys_fakebin"
+    sys_fakebin.mkdir()
+    for name in ("getprop", "settings", "ip", "chown", "chmod"):
+        p = sys_fakebin / name
+        p.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8", newline="\n")
+        p.chmod(0o755)
+    (sys_fakebin / "dumpsys").write_text(
+        "#!/bin/sh\necho 'Active default network: 117'\necho 'NetworkAgentInfo{network{117} lp{{InterfaceName: wlan0}}}'\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    (sys_fakebin / "dumpsys").chmod(0o755)
+    sys_env = dict(os.environ, PATH=posix(sys_fakebin) + ":" + os.environ.get("PATH", ""))
+    patched_sys_env = tmp_path / "ancli_env_sys.sh"
+    patched_sys_env.write_text(
+        env_src.replace("/data/local/tmp/ancli", posix(ancli_dir)).replace(
+            "export PATH=", f"export PATH={posix(sys_fakebin)}:", 1
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
+    for stale_k in ("http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+        sys_env[stale_k] = "http://stale.invalid:8888"
+    (ancli_dir / ".proxy_cache").write_text("expired-proxy.invalid 8080 1796908740\n", encoding="utf-8", newline="\n")
+    (ancli_dir / ".proxy_cache_last").write_text("expired-proxy.invalid 8080 1796908740\n", encoding="utf-8", newline="\n")
+    r_sys_none = run_bash(
+        f'. "{posix(patched_sys_env)}"; printf "%s|%s|%s|%s|%s|%s|%s\\n" "${{http_proxy:-}}" "${{https_proxy:-}}" "${{all_proxy:-}}" "${{HTTP_PROXY:-}}" "${{HTTPS_PROXY:-}}" "${{ALL_PROXY:-}}" "$NO_PROXY"',
+        sys_env,
+    )
+    assert r_sys_none.returncode == 0, r_sys_none.stderr
+    assert r_sys_none.stdout.strip() == "||||||localhost,127.0.0.1,::1,0.0.0.0"
+    assert not (ancli_dir / ".proxy_cache").exists()
+    assert not (ancli_dir / ".proxy_cache_last").exists()
+
+    # ancli_env.sh system mode: when dumpsys connectivity fails/empty, only fresh (<3600s) .proxy_cache_last is reused
+    (sys_fakebin / "dumpsys").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8", newline="\n")
+    (ancli_dir / ".proxy_cache_last").write_text("expired-proxy.invalid 8080 1000\n", encoding="utf-8", newline="\n")
+    r_sys_expired = run_bash(
+        f'. "{posix(patched_sys_env)}"; printf "%s|%s\\n" "${{http_proxy:-}}" "${{HTTPS_PROXY:-}}"',
+        sys_env,
+    )
+    assert r_sys_expired.returncode == 0, r_sys_expired.stderr
+    assert r_sys_expired.stdout.strip() == "|"
+
+    import time as _time
+    fresh_ts = int(_time.time()) - 120
+    (ancli_dir / ".proxy_cache_last").write_text(f"192.168.1.10 7890 {fresh_ts}\n", encoding="utf-8", newline="\n")
+    r_sys_fresh = run_bash(
+        f'. "{posix(patched_sys_env)}"; printf "%s|%s\\n" "${{http_proxy:-}}" "${{HTTPS_PROXY:-}}"',
+        sys_env,
+    )
+    assert r_sys_fresh.returncode == 0, r_sys_fresh.stderr
+    assert r_sys_fresh.stdout.strip() == "http://192.168.1.10:7890|http://192.168.1.10:7890"
+
+    # ancli_env.sh system mode: dumpsys connectivity with active HttpProxy populates env and caches
+    (sys_fakebin / "dumpsys").write_text(
+        "#!/bin/sh\necho 'NetworkAgentInfo{network{118} lp{{HttpProxy: [192.168.1.50] 8080}}}'\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    r_sys_active = run_bash(
+        f'. "{posix(patched_sys_env)}"; printf "%s|%s\\n" "${{http_proxy:-}}" "${{npm_config_https_proxy:-}}"',
+        sys_env,
+    )
+    assert r_sys_active.returncode == 0, r_sys_active.stderr
+    assert r_sys_active.stdout.strip() == "http://192.168.1.50:8080|http://192.168.1.50:8080"
+    assert "192.168.1.50 8080 " in (ancli_dir / ".proxy_cache").read_text(encoding="utf-8")
+
     # dsh-web-control.sh invariants
     dsh_txt = (ROOT / "src/module/dsh-web-control.sh").read_text(encoding="utf-8")
     runner_body = dsh_txt.split("runner='", 1)[1].split("'\n", 1)[0]
@@ -978,7 +1052,7 @@ def test_dsh_web_control_start_preserves_escaped_default_cwd(tmp_path):
     captured_args = tmp_path / "proot_args.txt"
     proot_mock = ancli_dir / "bin/proot"
     proot_mock.write_text(
-        f'#!/bin/sh\nprintf "%s\\n" "$@" > "{posix(captured_args)}"\nexit 0\n',
+        f'#!/bin/sh\nprintf "%s\\n" "$@" > "{posix(captured_args)}"\necho "http://127.0.0.1:3080/?token=test-only"\nexit 0\n',
         encoding="utf-8",
         newline="\n",
     )
@@ -1006,6 +1080,9 @@ def test_dsh_web_control_start_preserves_escaped_default_cwd(tmp_path):
         .replace("/proc/$_pid/stat", posix(proc_dir) + "/$_pid/stat")
         .replace("/mnt/ancli-data", posix(tmp_path / "mnt_data"))
     )
+    if os.name == "nt":  # Git Bash lacks flock
+        patched = patched.replace("flock -n 0 <&9", "true")
+    patched = patched.replace("/proc/$_pid/cmdline", posix(proc_dir) + "/$_pid/cmdline")
     ctrl = tmp_path / "dsh-web-control.sh"
     ctrl.write_text(patched, encoding="utf-8", newline="\n")
     ctrl.chmod(0o755)
@@ -1018,7 +1095,28 @@ def test_dsh_web_control_start_preserves_escaped_default_cwd(tmp_path):
     args = captured_args.read_text(encoding="utf-8").splitlines()
     assert "-w" in args and args[args.index("-w") + 1] == tricky_cwd
     assert f"PWD={tricky_cwd}" in args
-    assert (ancli_dir / ".dsh-web.task").read_text(encoding="utf-8").strip() == task_id
+    log = ancli_dir / f".webui_{task_id}.log"
+    assert "test-only" not in log.read_text()
+    assert "?token=<redacted>" in log.read_text()
+    assert Path(str(log) + ".url").read_text().strip().endswith("=test-only")
+    pointer = ancli_dir / ".dsh-web.task"
+    assert pointer.read_text(encoding="utf-8").strip() == task_id
+    pid = (ancli_dir / f".webui_{task_id}.log.pid").read_text().split()[0]
+    cmdline = proc_dir / pid / "cmdline"
+    cmdline.write_bytes(b"proot\0/usr/local/bin/dsh\0web\0--no-open\0")
+    pointer.unlink()
+    duplicate = run_bash(f'"{posix(ctrl)}" start 123_4 "{posix(ancli_dir)}/.webui_123_4.log"', dict(os.environ))
+    assert duplicate.returncode != 0
+    status = run_bash(f'"{posix(ctrl)}" status', dict(os.environ))
+    assert status.returncode == 0 and status.stdout.strip() == task_id
+    pointer.write_text(task_id)
+    stop = ancli_dir / "task-stop.sh"
+    stop.write_text("echo called > \"" + posix(tmp_path / "called") + "\"\n")
+    assert run_bash(f'"{posix(ctrl)}" stop 123_4', dict(os.environ)).returncode != 0
+    cmdline.write_bytes(b"unrelated\0")
+    assert run_bash(f'"{posix(ctrl)}" stop', dict(os.environ)).returncode != 0
+    assert not (tmp_path / "called").exists()
+    assert pointer.exists()
 
 
 def test_wrapper_and_ancli_reentry_guard_fail_fast_without_nested_proot(tmp_path, monkeypatch):
@@ -1132,3 +1230,16 @@ def test_wrapper_and_ancli_reentry_guard_fail_fast_without_nested_proot(tmp_path
     )
     assert r_patch.returncode == 0, r_patch.stderr
     assert "[ 439 ] = PR_faccessat2," in sample_arm64.read_text(encoding="utf-8")
+
+def test_dsh_git_config_survives_key_scrub(tmp_path):
+    env = (ROOT / "src/module/ancli_env.sh").read_text(encoding="utf-8")
+    block = env[env.index("# 7. 修复 Git"):env.index("# 8. Fcitx5")]
+    script = block + block + '''
+unset GIT_CONFIG_KEY_0
+test -z "${GIT_CONFIG_COUNT:-}" && git config --get-all safe.directory
+'''
+    result = run_bash(script, dict(os.environ, GIT_CONFIG_COUNT="1",
+        GIT_CONFIG_KEY_0="safe.directory", GIT_CONFIG_VALUE_0="*",
+        GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_PARAMETERS=""))
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "*"

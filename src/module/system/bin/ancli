@@ -225,7 +225,7 @@ if [ ! -f /data/local/tmp/ancli/rootfs/bin/bash ]; then
             for _ancli_arg in "$@"; do case "$_ancli_arg" in --channel=beta) _ancli_channel=beta ;; esac; done
             exec /system/bin/sh /data/local/tmp/ancli/module-update.sh check "$_ancli_channel"
             ;;
-        status|doctor|list|config)
+        status|doctor|list|config|logs)
             if [ -x /data/local/tmp/ancli/container-bootstrap.sh ]; then
                 exec /system/bin/sh /data/local/tmp/ancli/container-bootstrap.sh "$@"
             fi

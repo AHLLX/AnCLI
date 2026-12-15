@@ -18,8 +18,17 @@ for _module_prop in "$ANCLI_DIR/module.prop" "$MODULE_DIR/module.prop" /data/adb
     fi
 done
 
+record_module_op() {
+    _rmo_error=""
+    [ "$2" != failed ] || _rmo_error="[X] $4"
+    /system/bin/sh "$ANCLI_DIR/container-bootstrap.sh" record-module-download "$2" "$3" "$4" "$_rmo_error" >/dev/null 2>&1 || true
+}
+
 json_error() {
     printf '{"status":"error","error":"%s"}\n' "$1"
+    if [ "${_MOD_ACTION:-}" = "download" ]; then
+        record_module_op download-module failed 1 "$1"
+    fi
 }
 
 json_value() {
@@ -130,10 +139,11 @@ download_update() {
     printf 'ANCLI_MODULE_DOWNLOAD_READY {"path":"%s","version":"%s","version_code":%s,"bytes":%s}\n' \
         "$_target" "$_version" "$_code" "$_bytes"
     echo "[OK] 更新 ZIP 已校验：$_target"
+    record_module_op download-module ok 0 "模块更新包已校验 ($_version)"
 }
 
 case "${1:-}" in
-    check) check_update "${2:-stable}" ;;
-    download) shift; download_update "$@" ;;
+    check) _MOD_ACTION=check; check_update "${2:-stable}" ;;
+    download) _MOD_ACTION=download; shift; download_update "$@" ;;
     *) json_error '用法：module-update.sh check [stable|beta] | download --url=... --version=... --code=...' ;;
 esac

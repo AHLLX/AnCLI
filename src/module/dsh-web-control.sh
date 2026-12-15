@@ -9,7 +9,7 @@ LOG_POINTER="$ANCLI_DIR/.dsh-web.logfile"
 
 valid_id() {
     case "$1" in
-        *[!0-9_]*|_*|*_*_*) return 1 ;;
+        *[!0-9_]*|_*|*_|*_*_*) return 1 ;;
         *_*) return 0 ;;
         *) return 1 ;;
     esac
@@ -28,10 +28,50 @@ session_alive() {
     _rest=${_stat##*) }
     set -- $_rest
     [ "${3:-}" = "$_pid" ] && [ "${4:-}" = "$_pid" ] || return 1
+    [ "$1" != Z ] && [ "$#" -ge 20 ] || return 1
     shift 19
     [ "${1:-}" = "$_start" ]
 }
 
+# Match both the pre-exec runner and the final PRoot command.
+dsh_session() {
+    session_alive "$1" || return 1
+    _command=$(tr '\000' '\n' 2>/dev/null < "/proc/$_pid/cmdline" | tail -n 3)
+    case "$_command" in
+        '/usr/local/bin/dsh
+web
+--no-open'|"dsh-web
+$_pidfile
+"*) return 0 ;;
+    esac
+    return 1
+}
+
+find_dsh_session() {
+    _current=$(cat "$CURRENT" 2>/dev/null)
+    if dsh_session "$_current"; then
+        printf '%s\n' "$_current"
+        return 0
+    fi
+    for _record in "$ANCLI_DIR"/.webui_*.log.pid; do
+        _candidate=${_record##*/.webui_}
+        _candidate=${_candidate%.log.pid}
+        dsh_session "$_candidate" || continue
+        printf '%s\n' "$_candidate"
+        return 0
+    done
+    return 1
+}
+
+# Do not queue stale commands. The detached process must not inherit fd 9.
+case "${1:-}" in
+    status) find_dsh_session; exit $? ;;
+    start|stop)
+        mkdir -p "$ANCLI_DIR" || exit 1
+        exec 9>>"$ANCLI_DIR/.dsh-web.lock" || exit 1
+        flock -n 0 <&9 || { echo 'Cannot lock DSH session'; exit 1; }
+        ;;
+esac
 case "${1:-}" in
     start)
         id=${2:-}
@@ -39,15 +79,13 @@ case "${1:-}" in
         valid_id "$id" || { echo 'Invalid DSH task id'; exit 2; }
         expected_log="$ANCLI_DIR/.webui_${id}.log"
         [ "$log" = "$expected_log" ] || { echo 'Invalid DSH log path'; exit 2; }
-        mkdir -p "$ANCLI_DIR" || exit 1
-        if [ -f "$CURRENT" ]; then
-            old_id=$(cat "$CURRENT" 2>/dev/null)
-            if session_alive "$old_id"; then
-                echo 'A managed DSH backend is already running'; exit 1
-            fi
-            valid_id "$old_id" && rm -f "$ANCLI_DIR/.webui_${old_id}.log.pid"
-            rm -f "$CURRENT" "$LOG_POINTER"
+        if find_dsh_session >/dev/null; then
+            echo 'A managed DSH backend is already running'; exit 1
         fi
+        if session_alive "$id" || [ -e "$expected_log.meta" ]; then
+            echo 'Task id already in use'; exit 1
+        fi
+        rm -f "$CURRENT" "$LOG_POINTER"
         [ -x /system/bin/setsid ] || { echo 'setsid is unavailable; DSH backend not started'; exit 1; }
         _dsh_cwd=""
         for _dsh_cfg in "$ANCLI_DIR/rootfs/root/.ancli-config.json" "$ANCLI_DIR/container-config.json"; do
@@ -271,8 +309,19 @@ export PROOT_NO_SECCOMP=1
 exec /data/local/tmp/ancli/bin/proot -r /data/local/tmp/ancli/rootfs $ANCLI_BIND_ARGS $HOSTS_BIND $SHM_BIND -w "$proot_cwd" /usr/bin/env ANCLI_IN_CONTAINER=1 HOME=/root PWD="$proot_cwd" SHELL=/bin/bash PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/root/.local/bin:/data/adb/ksu/bin:/data/adb/ap/bin:/system/bin TERM=xterm-256color BROWSER=/usr/local/bin/xdg-open /usr/local/bin/dsh web --no-open </dev/null'
         # Pass the PID file and normalized cwd as positional parameters so their
         # values are never interpolated into the shell source executed by setsid.
-        nohup /system/bin/setsid /system/bin/sh -c "$runner" dsh-web "$pidfile" "$proot_cwd" > "$expected_log" 2>&1 </dev/null &
-        sleep 1
+        # Keep the browser hand-off private. Only the redacted stream is a log.
+        umask 077
+        rm -f "$expected_log.url" "$expected_log"
+        nohup /system/bin/setsid /system/bin/sh -c "$runner" dsh-web "$pidfile" "$proot_cwd" 9>&- 2>&1 </dev/null |
+            nohup awk -v dest="$expected_log.url" '
+                match($0, /https?:\/\/127[.]0[.]0[.]1:3080\/[?]token=[^[:space:][:cntrl:]]+/) {
+                    print substr($0, RSTART, RLENGTH) > dest
+                    close(dest)
+                }
+                { gsub(/[?&]token=[^[:space:]]+/, "?token=<redacted>"); print; fflush() }
+            ' 9>&- > "$expected_log" 2>/dev/null &
+        n=0
+        while ! session_alive "$id" && [ "$n" -lt 5 ]; do sleep 1; n=$((n+1)); done
         if ! session_alive "$id"; then
             rm -f "$pidfile" "$pidfile.tmp"
             echo 'DSH process session did not initialize safely'
@@ -283,16 +332,16 @@ exec /data/local/tmp/ancli/bin/proot -r /data/local/tmp/ancli/rootfs $ANCLI_BIND
         echo 'DSH backend session started'
         ;;
     stop)
-        [ -f "$CURRENT" ] || { echo 'No managed DSH backend is recorded'; exit 1; }
-        id=$(cat "$CURRENT" 2>/dev/null)
-        valid_id "$id" || { echo 'Invalid DSH task record'; exit 1; }
-        session_alive "$id" || { echo 'Recorded DSH session is not running in this boot'; exit 1; }
+        id=$(find_dsh_session) || { echo 'No managed DSH backend session could be verified'; exit 1; }
+        [ -z "${2:-}" ] || [ "$2" = "$id" ] || { echo 'DSH session changed'; exit 1; }
         /system/bin/sh "$ANCLI_DIR/task-stop.sh" "$id" --quiet || exit $?
-        rm -f "$ANCLI_DIR/.webui_${id}.log.pid" "$CURRENT" "$LOG_POINTER"
+        rm -f "$ANCLI_DIR/.webui_${id}.log.pid" "$ANCLI_DIR/.webui_${id}.log.url"
+        [ "$(cat "$CURRENT" 2>/dev/null)" != "$id" ] || rm -f "$CURRENT"
+        [ "$(cat "$LOG_POINTER" 2>/dev/null)" != "$ANCLI_DIR/.webui_${id}.log" ] || rm -f "$LOG_POINTER"
         echo 'DSH backend session stopped'
         ;;
     *)
-        echo 'Usage: dsh-web-control.sh start <task_id> <log_path> | stop'
+        echo 'Usage: dsh-web-control.sh start <task_id> <log_path> | status | stop [task_id]'
         exit 2
         ;;
 esac

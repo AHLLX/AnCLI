@@ -10,7 +10,7 @@ const html = fs.readFileSync(path.join(__dirname, '../src/module/webroot/index.h
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const lifecycle = script.slice(script.indexOf('const TASK_WAIT_MS'), script.indexOf('// 2026-11-13: Keep task history'));
 const recovery = script.slice(script.indexOf('async function restoreTasks'), script.indexOf('// Launch a declared service'));
-const tabs = script.slice(script.indexOf('async function closeTask'), script.indexOf('async function selectTask'));
+const tabs = script.slice(script.indexOf('async function archiveAndCloseTask'), script.indexOf('async function selectTask'));
 const quote = script.slice(script.indexOf('function shQuote'), script.indexOf('async function dshPortInUse'));
 
 function page(execCmd, { realTime = false } = {}) {
@@ -195,4 +195,104 @@ test('uninstall runner retains active log and schedules cleanup only after succe
   assert.match(launch, /\$rc/);
   const syntax = spawnSync(bash, ['-n', '-c', launch], {encoding: 'utf8'});
   assert.equal(syntax.status, 0, syntax.stderr);
+});
+
+test('single and batch close retain tasks whose archive failed', async () => {
+  let failed = true;
+  const ctx = page(async command => {
+    assert.match(command, /archive-tasks .* && rm -f /);
+    assert.match(command, /\.log\.pid/);
+    return result('', failed && command.includes('2_2.log') ? 1 : 0);
+  });
+  ctx.refreshLogHistory = async () => {};
+  for (const id of ['1_1', '2_2']) {
+    const logFile = id + '.log';
+    ctx.taskTabs.set(id, { id, status: 'failed', logFile, metaFile: logFile + '.meta', exitFile: logFile + '.exit' });
+  }
+  await ctx.closeTask('2_2');
+  assert.equal(ctx.taskTabs.size, 2);
+  assert.equal(await ctx.closeAllCompletedTasks(), false);
+  assert.deepEqual([...ctx.taskTabs.keys()], ['2_2']);
+  failed = false;
+  await ctx.closeTask('2_2');
+  assert.equal(ctx.taskTabs.size, 0);
+});
+
+test('DSH refresh verifies the session, log and HTTP, stale stop preserves a replacement', async () => {
+  let id = '', http = '403', stop = '', reads = 0;
+  const ctx = vm.createContext({
+    currentApps: [{id:'dsh',installed:true}], uiLang:'en', TASK_LOG_DIR:'/tmp/.webui_',
+    uiText: key => key, renderApps() {}, toast() {}, logLine() {}, strip: s => s,
+    execCmd: async cmd => {
+      if (cmd.endsWith('control.sh status')) return result(id, id ? 0 : 1);
+      if (cmd.includes('/proc/net/tcp')) return result();
+      if (cmd.includes('curl --noproxy')) return result(http);
+      if (cmd.startsWith('if [ -s ')) {
+        reads++;
+        assert.ok(cmd.includes('/tmp/.webui_' + id + '.log'));
+        return result('http://127.0.0.1:3080/?token=fixture');
+      }
+      if (cmd.includes('nohup')) { stop = cmd; id = '2_2'; return result(); }
+      if (cmd.includes('printf pending')) return result('1');
+      if (cmd.startsWith('cat ')) return result('DSH session changed');
+      throw Error('unexpected command');
+    }
+  });
+  vm.runInContext(script.slice(script.indexOf('let dshBackendState'), script.indexOf('// ---------- 数据')) +
+    script.slice(script.indexOf('async function doLaunch'), script.indexOf('async function copyCommand')), ctx);
+  assert.equal((await ctx.probeDshBackend()).state, 'occupied');
+  assert.equal(reads, 0);
+  id = '1_1';
+  http = '500';
+  assert.equal((await ctx.probeDshBackend()).state, 'unresponsive');
+  http = '403';
+  await ctx.refreshDshBackendState();
+  assert.equal(vm.runInContext('dshBackendState', ctx), 'running');
+  await ctx.doDshBackendAction('restart');
+  assert.match(stop, /control\.sh stop 1_1;/);
+  assert.equal(vm.runInContext('dshSessionId', ctx), '2_2');
+  assert.equal(vm.runInContext('dshBackendState', ctx), 'running');
+  await assert.rejects(ctx.probeDshBackend('1_1'), /dshChanged/);
+});
+
+test('generic DSH launch serializes double clicks and restart follows a new session', async () => {
+  let id = '', starts = 0, stops = 0, opens = 0;
+  const ctx = vm.createContext({
+    currentApps: [{id:'dsh',installed:true}], uiLang:'en', TASK_LOG_DIR:'/tmp/.webui_',
+    uiText: key => key, renderApps() {}, toast() {}, logLine() {}, strip: s => s,
+    execCmd: async cmd => {
+      if (cmd.endsWith('control.sh status')) return result(id, id ? 0 : 1);
+      if (cmd.includes('/proc/net/tcp')) return result('', id ? 0 : 1);
+      if (cmd.includes('control.sh start ')) {
+        id = cmd.match(/start (\d+_\d+)/)[1];
+        starts++;
+        return result();
+      }
+      if (cmd.includes('curl --noproxy')) return result('403');
+      if (cmd.startsWith('if [ -s ')) return result('http://127.0.0.1:3080/?token=fixture');
+      if (cmd.includes('control.sh stop ')) {
+        assert.ok(cmd.includes('stop ' + id + ';'));
+        id = '';
+        stops++;
+        return result();
+      }
+      if (cmd.includes('printf pending')) return result('0');
+      if (cmd.includes('am start')) { opens++; return result(); }
+      if (cmd.startsWith('cat ') || cmd.startsWith('rm -f ')) return result();
+      throw Error('unexpected command');
+    }
+  });
+  vm.runInContext(script.slice(script.indexOf('let dshBackendState'), script.indexOf('// ---------- 数据')) +
+    script.slice(script.indexOf('async function doLaunch'), script.indexOf('async function copyCommand')), ctx);
+  await Promise.all([ctx.doLaunch('dsh'), ctx.doDshBackendAction('start')]);
+  assert.equal(starts, 1);
+  assert.equal(vm.runInContext('dshBackendState', ctx), 'running');
+  await ctx.doDshBackendAction('restart');
+  assert.deepEqual([starts, stops], [2, 1]);
+  await ctx.doLaunch('dsh');
+  assert.equal(opens, 1);
+  id = '';
+  await ctx.doDshBackendAction('open');
+  assert.equal(opens, 1);
+  assert.equal(vm.runInContext('dshBackendState', ctx), 'stopped');
 });

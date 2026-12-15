@@ -122,6 +122,8 @@ ancli config <app_id>          # 重新配置环境变量 (API Key 等)
 ancli list                     # 列出已安装的工具列表
 ancli check                    # 联网检查官方最新版本与可更新项
 ancli doctor --json            # 输出只读路径、挂载和工具诊断
+ancli logs                     # 汇总查看操作流水、反馈状态与报错日志
+ancli logs --failed --json     # 以 JSON 格式仅输出失败操作与检查异常
 ancli agent-init               # 生成容器全局 Agent 记忆和环境指导
 ancli agent-init --refresh     # 已安装工具变化后刷新 AnCLI 生成的记忆文件
 ancli repair                   # 检测并修复环境问题

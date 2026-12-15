@@ -37,9 +37,16 @@ unset TERMUX_VERSION PREFIX TERMUX_APP_PID TERMUX__PREFIX TERMUX__ROOTFS_DIR TER
 # 7. 修复 Git "dubious ownership" 报错：
 #    /sdcard 下的文件属主为 Android UID，容器内不存在对应用户，Git >= 2.35 默认拒绝操作。
 #    通过环境变量全局放行 safe.directory=*（容器本身处于无特权沙箱内，可接受该权衡）。
-export GIT_CONFIG_COUNT=1
-export GIT_CONFIG_KEY_0=safe.directory
-export GIT_CONFIG_VALUE_0='*'
+# dsh removes *KEY* from child environments. An indexed Git override then
+# leaves COUNT=1 without KEY_0 and even git ls-remote fails before networking.
+# Use Git's single-variable -c encoding, preserving caller-supplied options.
+if [ "${GIT_CONFIG_COUNT:-}" = 1 ] && [ "${GIT_CONFIG_KEY_0:-}" = safe.directory ] && [ "${GIT_CONFIG_VALUE_0:-}" = '*' ]; then
+    unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+fi
+case "${GIT_CONFIG_PARAMETERS:-}" in
+    *"'safe.directory'='*'"*) ;;
+    *) export GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'safe.directory'='*'" ;;
+esac
 
 # 8. Fcitx5 中文输入法环境变量集成
 export GTK_IM_MODULE=fcitx
@@ -205,29 +212,19 @@ if [ -f "$ANCLI_CONFIG" ]; then
 fi
 unset -f _ancli_env_json_read_key 2>/dev/null || true
 
-if [ "$ANCLI_PROXY_MODE" = "direct" ]; then
-    unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
-    export no_proxy="localhost,127.0.0.1,::1,0.0.0.0"
-    export NO_PROXY="$no_proxy"
-elif [ "$ANCLI_PROXY_MODE" = "manual" ]; then
+# Rebuild proxy variables on every source, including a switch away from Wi-Fi.
+unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
+export no_proxy="localhost,127.0.0.1,::1,0.0.0.0"
+export NO_PROXY="$no_proxy"
+if [ "$ANCLI_PROXY_MODE" = "manual" ]; then
     if [ -n "$ANCLI_PROXY_URL" ]; then
-        export http_proxy="$ANCLI_PROXY_URL"
-        export https_proxy="$ANCLI_PROXY_URL"
-        export all_proxy="$ANCLI_PROXY_URL"
-        export HTTP_PROXY="$ANCLI_PROXY_URL"
-        export HTTPS_PROXY="$ANCLI_PROXY_URL"
-        export ALL_PROXY="$ANCLI_PROXY_URL"
-        export no_proxy="localhost,127.0.0.1,::1,0.0.0.0"
-        export NO_PROXY="$no_proxy"
-    else
-        unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
-        export no_proxy="localhost,127.0.0.1,::1,0.0.0.0"
-        export NO_PROXY="$no_proxy"
+        export http_proxy="$ANCLI_PROXY_URL" https_proxy="$ANCLI_PROXY_URL" all_proxy="$ANCLI_PROXY_URL"
+        export HTTP_PROXY="$ANCLI_PROXY_URL" HTTPS_PROXY="$ANCLI_PROXY_URL" ALL_PROXY="$ANCLI_PROXY_URL"
     fi
-else
+elif [ "$ANCLI_PROXY_MODE" != "direct" ]; then
     # --- Android Wi-Fi / 系统代理自动探测与继承（30 秒有效缓存） ---
     # dumpsys connectivity 属于跨进程 Binder 慢调用（~1-2s），缓存可显著加快命令启动；
-    # .proxy_cache_last 永久保存最近一次成功探测结果，当系统代理瞬时未广播或 dumpsys 繁忙时
+    # .proxy_cache_last 限时保留最近一次成功探测结果，当系统代理瞬时未广播或 dumpsys 繁忙时
     # 复用上次代理，避免静默退化为直连而超时。
     PROXY_CACHE="/data/local/tmp/ancli/.proxy_cache"
     PROXY_LAST="/data/local/tmp/ancli/.proxy_cache_last"
@@ -258,14 +255,31 @@ else
             *:*)
                 _proxy_candidate_host=${_proxy_setting%:*}
                 _proxy_candidate_port=${_proxy_setting##*:}
-                case "$_proxy_candidate_port" in ''|*[!0-9]*) ;; *) PROXY_HOST="$_proxy_candidate_host"; PROXY_PORT="$_proxy_candidate_port" ;; esac
+                case "$_proxy_candidate_port" in ''|0|*[!0-9]*) ;; *) PROXY_HOST="$_proxy_candidate_host"; PROXY_PORT="$_proxy_candidate_port" ;; esac
                 ;;
         esac
+        _proxy_probe_ok=0
         if [ -z "$PROXY_HOST" ]; then
-            PROXY_INFO=$(dumpsys connectivity 2>/dev/null | grep -i 'HttpProxy:' | head -n 1)
+            _dumpsys_probe=$(dumpsys connectivity 2>/dev/null | awk '
+                /NetworkAgentInfo|Active default network|NetworkProviders/ { seen = 1 }
+                /[Hh][Tt][Tt][Pp][Pp][Rr][Oo][Xx][Yy]:[[:space:]]*\[[^] ]+\]/ {
+                    if (!found) {
+                        print $0
+                        found = 1
+                    }
+                }
+                END { if (seen) print "__ANCLI_CONN_SEEN__" }
+            ')
+            case "$_dumpsys_probe" in
+                *__ANCLI_CONN_SEEN__*) _proxy_probe_ok=1 ;;
+            esac
+            PROXY_INFO=$(printf '%s\n' "$_dumpsys_probe" | grep -v '^__ANCLI_CONN_SEEN__$' | head -n 1)
             if [ -n "$PROXY_INFO" ]; then
-                PROXY_HOST=$(echo "$PROXY_INFO" | sed -n 's/.*HttpProxy:[[:space:]]*\[\([^ ]*\)\].*/\1/p')
-                PROXY_PORT=$(echo "$PROXY_INFO" | sed -ne 's/.*HttpProxy:[[:space:]]*\[[^ ]*\][[:space:]]*\([0-9]*\).*/\1/p')
+                PROXY_HOST=$(printf '%s\n' "$PROXY_INFO" | sed -n 's/.*[Hh][Tt][Tt][Pp][Pp][Rr][Oo][Xx][Yy]:[[:space:]]*\[\([^] ]*\)\].*/\1/p')
+                PROXY_PORT=$(printf '%s\n' "$PROXY_INFO" | sed -ne 's/.*[Hh][Tt][Tt][Pp][Pp][Rr][Oo][Xx][Yy]:[[:space:]]*\[[^]]*\][[:space:]]*\([0-9]*\).*/\1/p')
+                case "$PROXY_HOST" in ''|null) PROXY_HOST="" ;; esac
+                case "$PROXY_PORT" in ''|0|*[!0-9]*) PROXY_PORT="" ;; esac
+                [ -n "$PROXY_HOST" ] && [ -n "$PROXY_PORT" ] || { PROXY_HOST=""; PROXY_PORT=""; }
             fi
         fi
         if [ -n "$PROXY_HOST" ] && [ -n "$PROXY_PORT" ]; then
@@ -273,14 +287,26 @@ else
             echo "$PROXY_HOST $PROXY_PORT $(date +%s 2>/dev/null || echo 0)" > "$PROXY_CACHE" 2>/dev/null || true
             chmod 644 "$PROXY_CACHE" 2>/dev/null || true
             cp -f "$PROXY_CACHE" "$PROXY_LAST" 2>/dev/null || true
+        elif [ "$_proxy_probe_ok" -eq 1 ]; then
+            # dumpsys connectivity succeeded and confirmed no system proxy is active;
+            # clear stale caches so switching off proxy / changing Wi-Fi takes effect immediately.
+            rm -f "$PROXY_CACHE" "$PROXY_LAST" 2>/dev/null || true
         fi
     fi
-    if [ -z "$PROXY_HOST" ] && [ -f "$PROXY_LAST" ]; then
-        read -r LAST_HOST LAST_PORT _ < "$PROXY_LAST" 2>/dev/null
-        if [ -n "$LAST_HOST" ] && [ -n "$LAST_PORT" ]; then
+    if [ -z "$PROXY_HOST" ] && [ "${_proxy_probe_ok:-0}" -eq 0 ] && [ -f "$PROXY_LAST" ]; then
+        read -r LAST_HOST LAST_PORT LAST_TS < "$PROXY_LAST" 2>/dev/null
+        case "$LAST_TS" in
+            ''|*[!0-9]*) LAST_TS=0 ;;
+        esac
+        _last_now=$(date +%s 2>/dev/null || echo 0)
+        case "$_last_now" in
+            ''|*[!0-9]*) _last_now=0 ;;
+        esac
+        _last_age=$((_last_now - LAST_TS))
+        if [ -n "$LAST_HOST" ] && [ -n "$LAST_PORT" ] && [ "$_last_now" -gt 0 ] && [ "$LAST_TS" -gt 0 ] && [ "$_last_age" -ge 0 ] && [ "$_last_age" -lt 3600 ]; then
             PROXY_HOST="$LAST_HOST"
             PROXY_PORT="$LAST_PORT"
-            echo "[AnCLI] System proxy not advertised right now; reusing last known $PROXY_HOST:$PROXY_PORT." >&2
+            echo "[AnCLI] System proxy probe unavailable; reusing recent $PROXY_HOST:$PROXY_PORT." >&2
         fi
     fi
     if [ -n "$PROXY_HOST" ] && [ -n "$PROXY_PORT" ]; then
@@ -290,9 +316,6 @@ else
         export HTTP_PROXY="http://$PROXY_HOST:$PROXY_PORT"
         export HTTPS_PROXY="http://$PROXY_HOST:$PROXY_PORT"
         export ALL_PROXY="http://$PROXY_HOST:$PROXY_PORT"
-        # 本地回环地址绝不走代理，保证本地模型服务、MCP 端点与容器自身服务直连
-        export no_proxy="localhost,127.0.0.1,::1,0.0.0.0"
-        export NO_PROXY="$no_proxy"
     fi
 fi
 

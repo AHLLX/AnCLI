@@ -142,6 +142,8 @@ ancli config <app_id>          # Reconfigure environment variables
 ancli list                     # List installed applications
 ancli check                    # Check official latest versions / available updates
 ancli doctor --json            # Print read-only path, mount, and tool diagnostics
+ancli logs                     # Show unified operation, feedback, update error, and log summary
+ancli logs --failed --json     # Output only failed operations and app errors as JSON
 ancli agent-init               # Create or refresh the guest-global Agent context
 ancli agent-init --refresh     # Refresh an AnCLI-generated context after installed tools change
 ancli repair                   # Detect and repair environment issues

@@ -10,6 +10,8 @@ ANCLI_DIR="/data/local/tmp/ancli"
 ROOTFS="${ANCLI_DIR}/rootfs"
 MODULE_DIR="${MODDIR:-/data/adb/modules/ancli}"
 mkdir -p "$ANCLI_DIR" "$ANCLI_DIR/bin" 2>/dev/null || true
+# 开机后清除上一次会话残留的系统代理缓存，避免切换网络或关闭代理后误复用旧代理
+rm -f "$ANCLI_DIR/.proxy_cache" "$ANCLI_DIR/.proxy_cache_last" 2>/dev/null || true
 
 # 延迟安装模式也必须保留宿主侧容器控制入口，避免 rootfs 尚未创建时
 # WebUI 把“未安装”误报成“模块损坏”。

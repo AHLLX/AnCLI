@@ -5,7 +5,9 @@ const vm = require('node:vm');
 const test = require('node:test');
 const html = fs.readFileSync(path.join(__dirname, '../src/module/webroot/index.html'), 'utf8');
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
-const catalogs = script.slice(script.indexOf('const DEFAULT_CONTAINER_PROFILES'), script.indexOf('function updateContainerProfileHint'));
+const profiles = JSON.parse(fs.readFileSync(path.join(__dirname, '../src/container-profiles.json'), 'utf8')).profiles;
+const catalogs = script.slice(script.indexOf('const DEFAULT_CONTAINER_PROFILES'), script.indexOf('function updateContainerProfileHint'))
+  .replace('/* ANCLI_PROFILE_CATALOG */ {}', JSON.stringify(profiles));
 const install = script.slice(script.indexOf('async function installContainerFromUi'), script.indexOf('async function openSettings'));
 function setup(result) {
   const calls = [], notices = [];
@@ -32,9 +34,10 @@ test('first-run selection is passed explicitly and mismatch is an error', async 
 });
 test('all profile package lists match the source catalog', () => {
   const {ctx} = setup({});
-  const actual = vm.runInContext('JSON.stringify(CONTAINER_PACKAGES)', ctx);
-  const catalog = JSON.parse(fs.readFileSync(path.join(__dirname, '../src/container-profiles.json'), 'utf8'));
-  for (const [id, packages] of Object.entries(JSON.parse(actual))) assert.deepEqual(packages, catalog.profiles[id].packages);
+  for (const [id, profile] of Object.entries(profiles)) {
+    const details = vm.runInContext('containerProfileDetails(containerProfileCatalog[' + JSON.stringify(id) + '])', ctx);
+    assert.ok(details.includes(profile.packages.join('、')), id);
+  }
 });
 test('status refresh re-renders the initialization card after readiness changes', async () => {
   const loadStatus = script.slice(script.indexOf('async function loadStatus()'), script.indexOf('let lastCheck ='));
