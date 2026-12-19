@@ -6,6 +6,12 @@ MODULE_DIR=/data/adb/modules/ancli
 ANCLI_DIR=/data/local/tmp/ancli
 UPDATE_DIR="$ANCLI_DIR/module-updates"
 
+# 模块更新器也可能被宿主脚本或维护工具直接调用。自行加载环境桥接，
+# 确保 system/manual/direct 三种模式与 PRoot 内的下载请求使用同一代理策略。
+if [ -f "$ANCLI_DIR/bin/ancli_env.sh" ]; then
+    . "$ANCLI_DIR/bin/ancli_env.sh" 2>/dev/null || true
+fi
+
 # KernelSU WebUI commands run in a restricted manager namespace where the
 # mounted module tree may be unreadable even though the runtime files under
 # /data/local/tmp/ancli are executable.  Keep a host-readable module.prop copy

@@ -497,6 +497,20 @@ get_detected_proxy() {
             return 0
             ;;
     esac
+    # 代理环境桥接脚本是唯一的系统代理探测来源。它会处理 Android
+    # settings、dumpsys、确认关闭和最近缓存回退，避免状态页与 PRoot 使用不同结果。
+    if [ "$_gp_mode" = "system" ] && [ -f "$ANCLI_DIR/bin/ancli_env.sh" ]; then
+        _gp_saved_path="$PATH"
+        . "$ANCLI_DIR/bin/ancli_env.sh" 2>/dev/null || true
+        PATH="$_gp_saved_path"
+        export PATH
+        for _gp_env in "${http_proxy:-}" "${https_proxy:-}" "${all_proxy:-}"; do
+            if [ -n "$_gp_env" ] && _gp_res=$(_strip_proxy_hostport "$_gp_env" 2>/dev/null); then
+                printf '%s\n' "$_gp_res"
+                return 0
+            fi
+        done
+    fi
     _gp_now=$(date +%s 2>/dev/null || echo 0)
     case "$_gp_now" in ''|*[!0-9]*) _gp_now=0 ;; esac
     for _gp_cache in "$ANCLI_DIR/.proxy_cache" "$ANCLI_DIR/.proxy_cache_last"; do

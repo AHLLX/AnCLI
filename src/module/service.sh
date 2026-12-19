@@ -10,8 +10,20 @@ ANCLI_DIR="/data/local/tmp/ancli"
 ROOTFS="${ANCLI_DIR}/rootfs"
 MODULE_DIR="${MODDIR:-/data/adb/modules/ancli}"
 mkdir -p "$ANCLI_DIR" "$ANCLI_DIR/bin" 2>/dev/null || true
-# 开机后清除上一次会话残留的系统代理缓存，避免切换网络或关闭代理后误复用旧代理
-rm -f "$ANCLI_DIR/.proxy_cache" "$ANCLI_DIR/.proxy_cache_last" 2>/dev/null || true
+# 清理损坏或过期的代理缓存。保留一小时内的最近成功结果，给开机早期
+# 网络尚未广播完成的调用使用。确认无代理时由 ancli_env.sh 负责清除缓存。
+_proxy_cache_now=$(date +%s 2>/dev/null || echo 0)
+for _proxy_cache_file in "$ANCLI_DIR/.proxy_cache" "$ANCLI_DIR/.proxy_cache_last"; do
+    if [ -f "$_proxy_cache_file" ]; then
+        read -r _proxy_cache_host _proxy_cache_port _proxy_cache_ts < "$_proxy_cache_file" 2>/dev/null || _proxy_cache_ts=0
+        case "$_proxy_cache_ts" in ''|*[!0-9]*) _proxy_cache_ts=0 ;; esac
+        if [ -z "$_proxy_cache_host" ] || [ -z "$_proxy_cache_port" ] || [ "$_proxy_cache_ts" -le 0 ] || \
+           { [ "$_proxy_cache_now" -gt 0 ] && [ $((_proxy_cache_now - _proxy_cache_ts)) -gt 3600 ]; }; then
+            rm -f "$_proxy_cache_file" 2>/dev/null || true
+        fi
+    fi
+done
+unset _proxy_cache_now _proxy_cache_file _proxy_cache_host _proxy_cache_port _proxy_cache_ts
 
 # 延迟安装模式也必须保留宿主侧容器控制入口，避免 rootfs 尚未创建时
 # WebUI 把“未安装”误报成“模块损坏”。

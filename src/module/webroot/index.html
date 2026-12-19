@@ -209,6 +209,16 @@ button, select { touch-action: manipulation; -webkit-tap-highlight-color: transp
 
 /* ============================ 工具列表 ============================ */
 .list { display: grid; gap: 10px; }
+.list.apps-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.list.apps-grid .app { min-width: 0; }
+.app-layout-toggle { display: inline-flex; gap: 3px; padding: 2px; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--surface-2); }
+.app-layout-toggle .btn { min-height: 26px; padding: 3px 8px; border: 0; border-radius: var(--r-pill); color: var(--muted); }
+.app-layout-toggle .btn.active { color: var(--accent); background: var(--accent-soft); font-weight: 650; }
+.app-download-progress { grid-column: 1 / -1; margin-top: 2px; }
+.app-download-track { height: 6px; overflow: hidden; border-radius: 99px; background: var(--border); }
+.app-download-fill { height: 100%; width: 0; border-radius: inherit; background: var(--accent); transition: width .18s ease-out; }
+.app-download-meta { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; color: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+@media (max-width: 619px) { .list.apps-grid { grid-template-columns: 1fr; } }
 .app {
   position: relative; overflow: hidden;
   display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 11px;
@@ -346,10 +356,13 @@ button, select { touch-action: manipulation; -webkit-tap-highlight-color: transp
 }
 .log-source-pills::-webkit-scrollbar { display: none; }
 .log-source-pill {
-  flex: none; display: inline-flex; align-items: center; gap: 6px;
-  padding: 5px 9px; font-size: 11.5px; border-radius: var(--r-pill);
+  flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  min-width: 34px; min-height: 34px; padding: 4px 6px; font-size: 11.5px; border-radius: var(--r-pill);
   border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
 }
+.log-source-pill .source-icon { width: 22px; height: 22px; border-radius: 6px; }
+.log-source-pill .app-icon.mini { width: 22px; height: 22px; border-radius: 6px; font-size: 10px; }
+.log-source-pill .log-source-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .log-source-pill.active {
   color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); font-weight: 600;
 }
@@ -795,6 +808,18 @@ button, select { touch-action: manipulation; -webkit-tap-highlight-color: transp
   width: 100%;
   text-align: left;
 }
+.container-transfer-section {
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: linear-gradient(145deg, var(--surface), var(--surface-2));
+}
+.container-transfer-section > p { margin: 8px 0 12px; color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+.container-transfer-section .field { margin-top: 10px !important; }
+.container-transfer-file-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.container-transfer-file-name { flex: 1 1 160px; min-width: 0; padding: 7px 9px; border: 1px dashed var(--border-strong); border-radius: var(--r-sm); background: var(--surface); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.container-transfer-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+@media (max-width: 420px) { .container-transfer-actions { grid-template-columns: 1fr; } }
 .container-init-card {
   padding: 14px 16px;
   border: 1px solid var(--accent-line, #388bfd40);
@@ -1071,6 +1096,10 @@ body.ime-open .settings-viewport { min-height: 0; }
   <div class="sec-head">
     <h2 data-i18n="tools">工具</h2>
     <span class="meta" id="checkInfo" data-i18n="notChecked">尚未检查</span>
+    <div class="app-layout-toggle" role="group" aria-label="应用卡片布局">
+      <button type="button" class="btn xs active" id="btnAppsGrid" aria-pressed="true" title="双列">▦</button>
+      <button type="button" class="btn xs" id="btnAppsList" aria-pressed="false" title="单行">☰</button>
+    </div>
   </div>
   <div class="list" id="apps">
     <div class="skeleton"></div><div class="skeleton"></div>
@@ -1352,16 +1381,18 @@ body.ime-open .settings-viewport { min-height: 0; }
                 <div><b data-i18n="containerTransferTitle">容器导出与导入</b><small data-i18n="containerTransferSubtitle">备份完整 Ubuntu 容器，或从备份恢复</small></div>
               </div>
               <p data-i18n="containerTransferHint">导出会将当前容器（包括已安装软件、Agent、容器内配置与密钥）打包到 Download。导入会替换当前容器，请先删除现有容器。</p>
-              <button class="btn xs" id="btnContainerExport" data-i18n="containerExportAction">导出当前容器到 Download</button>
               <div class="field" style="margin-top: 12px;">
                 <label data-i18n="containerImportLabel">选择 Download 中的容器安装包</label>
                 <input type="file" id="settingsImportBundleFile" accept="*/*" hidden>
-                <div class="row" style="gap: 8px; flex-wrap: wrap;">
+                <div class="container-transfer-file-row">
                   <button class="btn xs" type="button" id="btnSettingsChooseBundle" data-i18n="containerChooseFile">选择 ZIP 文件</button>
-                  <span id="settingsImportBundleName" class="hint" data-i18n="containerNoFile">尚未选择文件</span>
+                  <span id="settingsImportBundleName" class="container-transfer-file-name hint" data-i18n="containerNoFile">尚未选择文件</span>
                 </div>
               </div>
-              <button class="btn xs danger" id="btnContainerImport" data-i18n="containerImportAction">从备份导入容器</button>
+              <div class="container-transfer-actions">
+                <button class="btn xs" id="btnContainerExport" data-i18n="containerExportAction">导出当前容器到 Download</button>
+                <button class="btn xs danger" id="btnContainerImport" data-i18n="containerImportAction">从备份导入容器</button>
+              </div>
               <div class="settings-task" data-task-slot="container-transfer"></div>
             </section>
           </div>
@@ -1880,6 +1911,10 @@ function logLine(text, kind, taskId) {
 function appendTaskOutput(task, text, kind) {
   const lines = String(text || '').replace(/\n$/, '').split(/\r?\n/).filter(Boolean);
   task.output = (task.output || []).concat(lines).slice(-LOG_MAX);
+  const progress = String(text || '').match(/(?:ANCLI_DOWNLOAD_PROGRESS\s+)?(\d+)\s+(\d+)\s+(\d+)%/);
+  const marker = String(text || '').match(/ANCLI_DOWNLOAD_PROGRESS\s+(\d+)\s+(\d+)\s+(\d+)/);
+  if (marker) task.downloadProgress = { received: Number(marker[1]), total: Number(marker[2]), percent: Number(marker[3]) };
+  if (task.scope && (marker || progress)) renderApps(currentApps);
   if (task.id === activeTaskId) appendLogRows(formatTaskLogLines(task, lines), kind);
   if (task.scope) {
     const pane = document.getElementById('app-log-' + task.scope);
@@ -2098,8 +2133,11 @@ function renderLogSources(sortedTasks) {
       (isActive ? ' active' : '') +
       (item.hasRunning ? ' has-running' : (item.hasFailed ? ' has-failed' : ''));
     const dot = (item.hasRunning || item.hasFailed) ? '<span class="dot" aria-hidden="true"></span>' : '';
+    const label = item.info.label || (item.info.kind === 'all' ? uiText('sourceAll') : item.info.id);
+    btn.title = label + ' · ' + String(item.count);
+    btn.setAttribute('aria-label', label + ' · ' + String(item.count));
     btn.innerHTML = sourceIconMarkup(item.info) + dot +
-      '<span>' + esc(item.info.label) + '</span>' +
+      '<span class="log-source-label">' + esc(label) + '</span>' +
       '<span class="log-source-count">' + esc(String(item.count)) + '</span>';
     btn.onclick = () => {
       activeLogSource = item.key;
@@ -3598,9 +3636,9 @@ function buildContainerInitCardHtml() {
     '<div class="field" style="margin-top: 12px;">' +
       '<label>' + (uiLang === 'en' ? 'Offline container import' : '离线容器导入') + '</label>' +
       '<input type="file" id="initOfflineBundleFile" accept="*/*" hidden />' +
-      '<div class="row" style="gap: 8px; flex-wrap: wrap; align-items: center;">' +
+      '<div class="container-transfer-file-row">' +
       '<button type="button" class="btn" id="btnInitChooseBundle">' + (uiLang === 'en' ? 'Choose package' : '选择安装包') + '</button>' +
-      '<span id="initOfflineBundleName" class="hint">' + (uiLang === 'en' ? 'No file selected' : '尚未选择文件') + '</span></div>' +
+      '<span id="initOfflineBundleName" class="container-transfer-file-name hint">' + (uiLang === 'en' ? 'No file selected' : '尚未选择文件') + '</span></div>' +
       '<small class="hint">' + (uiLang === 'en' ? 'Download the full environment from GitHub Releases, then select it here.' : '从 GitHub Releases 下载完整环境包后，在此选择导入。') + ' ' +
       '<a href="https://github.com/AHLLX/AnCLI/releases" target="_blank" rel="noopener noreferrer">' + (uiLang === 'en' ? 'Download from GitHub Releases' : '前往 GitHub Releases 下载') + '</a></small>' +
       '<button type="button" class="btn" id="btnInitImport" style="width: 100%; margin-top: 8px;">' + (uiLang === 'en' ? 'Import offline container' : '导入离线容器包') + '</button>' +
@@ -3693,6 +3731,7 @@ function formatCount(count) { return uiLang === 'en' ? String(count) : count + '
 
 function renderApps(apps) {
   const wrap = document.getElementById('apps');
+  applyAppLayout(wrap);
   const isDeferred = latestStatus && latestStatus.rootfs_ready === false;
   const pending = apps.filter(a => a.installed && a.update_available).length;
   setStat('stUpdates', pending ? formatCount(pending) : (uiLang === 'en' ? 'None' : '无'), pending ? null : 'ok');
@@ -3731,6 +3770,9 @@ function renderApps(apps) {
     return;
   }
   wrap.innerHTML = apps.map(a => {
+    const activeDownload = Array.from(taskTabs.values()).find(task => task.scope === a.id && taskUnresolved(task) && task.downloadProgress);
+    const download = activeDownload && activeDownload.downloadProgress;
+    const progressHtml = download ? '<div class="app-download-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + esc(String(download.percent)) + '"><div class="app-download-track"><div class="app-download-fill" style="width:' + esc(String(download.percent)) + '%"></div></div><div class="app-download-meta"><span>' + esc(formatBytes(download.received) + (download.total ? ' / ' + formatBytes(download.total) : '')) + '</span><b>' + esc(String(download.percent)) + '%</b></div></div>' : '';
     const chips = [];
     let state = 'idle';
 
@@ -3810,6 +3852,7 @@ function renderApps(apps) {
                (details.length ? '<div class="detail">' + details.join('<br>') + '</div>' : '') +
              '</div>' +
              '<div class="app-actions">' + btns.join('') + '</div>' +
+             progressHtml +
              '<div class="app-task" data-task-slot="app:' + esc(a.id) + '"></div>' +
              ((Array.from(taskTabs.values()).some(task => task.scope === a.id)) ? '<div class="app-log-wrap"><button class="app-log-toggle" data-act="toggle-log" aria-expanded="false" data-log-id="' + esc(a.id) + '">' + esc(logToggleText(false)) + '</button><pre class="app-log" id="app-log-' + esc(a.id) + '" hidden></pre></div>' : '') +
            '</div>';
@@ -3818,6 +3861,27 @@ function renderApps(apps) {
   renderTaskFeedback();
   // Re-rendering the cards while a task starts must preserve per-app or global locks.
   updateBusyUI();
+}
+
+function applyAppLayout(wrap) {
+  if (!wrap) return;
+  let mode = 'grid';
+  try { mode = localStorage.getItem('ancli_app_layout') === 'list' ? 'list' : 'grid'; } catch (e) {}
+  wrap.classList.toggle('apps-grid', mode === 'grid');
+  const grid = document.getElementById('btnAppsGrid');
+  const list = document.getElementById('btnAppsList');
+  if (grid) { grid.classList.toggle('active', mode === 'grid'); grid.setAttribute('aria-pressed', String(mode === 'grid')); }
+  if (list) { list.classList.toggle('active', mode === 'list'); list.setAttribute('aria-pressed', String(mode === 'list')); }
+}
+
+function wireAppLayoutToggle() {
+  const wrap = document.getElementById('apps');
+  [['btnAppsGrid', 'grid'], ['btnAppsList', 'list']].forEach(([id, mode]) => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    btn.onclick = () => { try { localStorage.setItem('ancli_app_layout', mode); } catch (e) {} applyAppLayout(wrap); };
+  });
+  applyAppLayout(wrap);
 }
 
 async function toggleAppLog(id, button) {
@@ -6016,6 +6080,7 @@ if (window.matchMedia) {
   maybeShowWelcomeGuide();
 
   // 首屏只等待两个轻量 JSON 请求，两个请求各自完成后立即更新对应区域。
+  wireAppLayoutToggle();
   const firstLoad = resolveAncli().then(() => Promise.allSettled([loadStatus(), loadApps()]));
 
   // The absolute host entrypoint is already selected above; the resolver only
