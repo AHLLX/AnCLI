@@ -218,7 +218,17 @@ button, select { touch-action: manipulation; -webkit-tap-highlight-color: transp
 .app-download-track { height: 6px; overflow: hidden; border-radius: 99px; background: var(--border); }
 .app-download-fill { height: 100%; width: 0; border-radius: inherit; background: var(--accent); transition: width .18s ease-out; }
 .app-download-meta { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; color: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
-@media (max-width: 619px) { .list.apps-grid { grid-template-columns: 1fr; } }
+@media (max-width: 619px) {
+  .list.apps-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .list.apps-grid .app { grid-template-columns: 32px minmax(0, 1fr); padding: 10px; gap: 8px; }
+  .list.apps-grid .app-icon { width: 32px; height: 32px; }
+  .list.apps-grid .app-main { padding-right: 22px; }
+  .list.apps-grid .app-title .name { font-size: 12.5px; }
+  .list.apps-grid .desc, .list.apps-grid .detail { font-size: 10.5px; }
+  .list.apps-grid .app-actions { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr; gap: 5px; margin-top: 6px; }
+  .list.apps-grid .app-actions .btn { width: 100%; padding: 7px 5px; }
+  .list:not(.apps-grid) .app { grid-template-columns: 32px minmax(0, 1fr); }
+}
 .app {
   position: relative; overflow: hidden;
   display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 11px;
@@ -226,6 +236,17 @@ button, select { touch-action: manipulation; -webkit-tap-highlight-color: transp
   border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-sm);
   transition: border-color .16s, box-shadow .16s;
 }
+.app-more { position: absolute; top: 9px; right: 9px; z-index: 3; }
+.app-more > summary { list-style: none; cursor: pointer; width: 30px; height: 30px; display: grid; place-items: center; border-radius: var(--r-sm); color: var(--muted); font-size: 19px; line-height: 1; }
+.app-more > summary::-webkit-details-marker { display: none; }
+.app-more > summary:hover { background: var(--surface-2); color: var(--text); }
+.app-more[open] > summary { color: var(--accent); background: var(--accent-soft); }
+.app-more-menu { position: absolute; top: 34px; right: 0; min-width: 118px; padding: 4px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface); box-shadow: var(--shadow); }
+.app-more-menu .btn { width: 100%; justify-content: flex-start; text-align: left; }
+.apps-grid .app { grid-template-columns: 44px minmax(0, 1fr); }
+.apps-grid .app-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; margin-top: 10px; }
+.apps-grid .app-actions .btn { flex: 1 1 110px; min-width: 0; }
+.apps-grid .app-main { padding-right: 28px; }
 .app[data-state="update"] { border-color: var(--accent-line); box-shadow: var(--shadow); }
 .app[data-state="update"]::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--accent); }
 .app-icon {
@@ -1166,6 +1187,7 @@ body.ime-open .settings-viewport { min-height: 0; }
         </div>
       </div>
       <p class="guide-note" data-i18n="welcomeGuideNote">需要管理应用或调整配置时，再运行 ancli 打开管理菜单。只使用当前 WebUI 页面不需要另开终端。完整开发环境也可从 GitHub Releases 下载离线包，再从容器安装区选择 ZIP 导入。</p>
+      <p class="guide-note guide-terminal-refresh" data-i18n="welcomeGuideTerminalRefresh">如果 CLI 进入后画面没有刷新，请先输入一两个字符，或拖动终端边缘改变大小，再手动刷新页面。Codex 等全屏终端界面可能需要这样触发重绘。</p>
       </section>
       <section class="guide-page" id="welcomeGuidePage2" hidden>
         <h4 class="guide-page-title" data-i18n="welcomeGuideSandboxTitle">Agent 沙盒与权限提示</h4>
@@ -3132,7 +3154,7 @@ const UI_TEXT = {
     welcomeGuideTitle: '首次使用指南', welcomeGuideIntro: '通过终端启动 AnCLI 或 AI 工具前，请先切换到 root 权限。',
     welcomeGuideStep1: '打开终端程序，输入命令并在 KernelSU 弹窗中授予 root 权限：',
     welcomeGuideStep2: '进入 root 终端后，直接输入对应命令启动 Agent：',
-    welcomeGuideNote: '需要管理应用或调整配置时，再运行 ancli 打开管理菜单。只使用当前 WebUI 页面不需要另开终端。完整开发环境也可从 GitHub Releases 下载离线包，再从容器安装区选择 ZIP 导入。',
+    welcomeGuideNote: '需要管理应用或调整配置时，再运行 ancli 打开管理菜单。只使用当前 WebUI 页面不需要另开终端。完整开发环境也可从 GitHub Releases 下载离线包，再从容器安装区选择 ZIP 导入。', welcomeGuideTerminalRefresh: '如果 CLI 进入后画面没有刷新，请先输入一两个字符，或拖动终端边缘改变大小，再手动刷新页面。Codex 等全屏终端界面可能需要这样触发重绘。',
     welcomeGuideCodex: 'Codex', welcomeGuideAntigravity: '反重力', welcomeGuideDone: '知道了',
     welcomeGuidePrev: '上一步', welcomeGuideNext: '下一步',
     welcomeGuideSandboxTitle: 'Agent 沙盒与权限提示',
@@ -3241,7 +3263,7 @@ const UI_TEXT = {
     welcomeGuideTitle: 'Getting started', welcomeGuideIntro: 'Before launching AnCLI or an AI tool from a terminal, switch to root first.',
     welcomeGuideStep1: 'Open your terminal, enter the command below, then grant root access in the KernelSU prompt:',
     welcomeGuideStep2: 'Once you are at a root prompt, enter the command for the Agent you want to start:',
-    welcomeGuideNote: 'Run ancli to manage installed apps or change settings. You do not need another terminal just to use this WebUI. You can also download the full environment ZIP from GitHub Releases and import it from the container setup area.',
+    welcomeGuideNote: 'Run ancli to manage installed apps or change settings. You do not need another terminal just to use this WebUI. You can also download the full environment ZIP from GitHub Releases and import it from the container setup area.', welcomeGuideTerminalRefresh: 'If a CLI screen does not refresh after it opens, type a character or two, or drag the terminal edge to resize it, then refresh manually. Full-screen tools such as Codex may need this to trigger a redraw.',
     welcomeGuideCodex: 'Codex', welcomeGuideAntigravity: 'Antigravity', welcomeGuideDone: 'Got it',
     welcomeGuidePrev: 'Back', welcomeGuideNext: 'Next',
     welcomeGuideSandboxTitle: 'Agent sandbox and permissions',
@@ -3841,7 +3863,7 @@ function renderApps(apps) {
       } else if (a.executable) {
         btns.push('<button class="btn xs" data-act="copy-command" title="' + (uiLang === 'en' ? 'Copy and run in an su terminal' : '复制后在 Termius 的 su 终端中执行') + '">' + esc(uiText('copyCommand')) + '</button>');
       }
-      btns.push('<button class="btn xs danger" data-act="uninstall">' + esc(uiText('uninstall')) + '</button>');
+      btns.push('<details class="app-more"><summary aria-label="' + esc(uiLang === 'en' ? 'More actions' : '更多操作') + '" title="' + esc(uiLang === 'en' ? 'More actions' : '更多操作') + '">⋮</summary><div class="app-more-menu"><button class="btn xs danger" data-act="uninstall">' + esc(uiText('uninstall')) + '</button></div></details>');
     }
 
     return '<div class="app" data-state="' + state + '" data-id="' + esc(a.id) + '">' +
@@ -5123,6 +5145,10 @@ document.getElementById('apps').addEventListener('click', e => {
   if (!host) return;
   const id = host.dataset.id;
   const act = btn.dataset.act;
+  if (btn.closest('.app-more')) {
+    const more = btn.closest('.app-more');
+    if (more) more.open = false;
+  }
   if (act === 'prompt-init') {
     toast(uiLang === 'en' ? 'Please initialize the Ubuntu container first' : '请先完成 Ubuntu 容器初始化', 'err');
     return;
