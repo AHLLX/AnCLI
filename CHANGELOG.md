@@ -1,3 +1,20 @@
+## v1.3.0 (2026-12-29)
+
+汇总自 `v1.2.678` 正式版以来的全部稳定改进（含 `v1.2.679-beta` 至 `v1.2.688-beta`）：
+
+### 网络、系统代理与 VPN
+
+- 统一宿主、模块更新器、容器安装器与 PRoot 的代理探测与路由：按 `settings global http_proxy` → 已连接 VPN 有效 `HttpProxy`（如 v2rayNG / Clash `127.0.0.1:10808`，优先匹配 `underlying` 含当前默认网络）→ 当前默认网络 `HttpProxy` 的优先级解析，兼容 CRLF 输出并忽略 `[null]` 占位代理。
+- 确认无代理时立即清理两份代理缓存与继承的 HTTP/HTTPS/ALL/npm 代理变量，仅在系统探测不可用时回退一小时内缓存；修复 `install-network.sh` 忽略默认网络及 `network-test` 回写旧缓存的问题。
+- 开机保留一小时内代理回退缓存，避免网络初始化早期误退回直连；移除 `container status` 与 `module-update.sh` 重复代理探测并保持 `container-config.json` 覆盖一致。
+
+### WebUI 交互与自动升级
+
+- 首屏直接复用入口探测返回的代理状态立即显示地址，并在后台执行带超时的连通性校验；修复未验证代理徽章误显已验证态的问题。
+- 前台自动感知系统 VPN 与代理变化：监听 `visibilitychange`、`focus`、`online` 与 `navigator.connection` `change`，并在前台每 `2.5s` 检查轻量 `/proc/net/dev` 与 `settings global http_proxy` 指纹（未变化不触发 `dumpsys`/`curl`，切后台自动停止）；纯 TUN 模式 VPN 也可显示「VPN 已连接」。
+- 修复 WebUI 内「下载并安装」附加不支持参数导致下载失败，以及自动安装仍等待物理音量键确认导致超时的问题：改由 5 分钟有效且绑定 `versionCode` 的一次性 `.webui_upgrade` 标记自动走安全“保留数据并修补”路径（管理器手动刷入仍保留音量键交互）。
+- 优化 WebUI 浅色/深色主题、平板横屏紧凑双列卡片、手机双列/单行布局切换、应用图标分类日志、通知铃铛收敛及「更多」菜单卸载入口；修复「正式主线 / Beta 预览」通道切换延迟与回弹。
+
 ## v1.2.688-beta (2026-12-29)
 
 - 优化从右上角控制中心/快捷设置直接开关系统 VPN 时的代理刷新体验：前台停留时监听 `focus` 与 `navigator.connection` `change` 事件，并每 `2.5s` 检查一次轻量的 `/proc/net/dev` 网卡列表与 `settings global http_proxy` 指纹（未变化时不调用 `dumpsys` 与 `curl`，切后台立即停止）；仅当实际模式、地址或 VPN 状态变化时才刷新徽章并后台验证。
