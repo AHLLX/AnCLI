@@ -34,12 +34,16 @@ test('successful module ZIP download automatically starts KernelSU installation'
     setModuleCheckControls:()=>{}, setBusy:()=>()=>{}, uiText:key=>key,
     shQuote:value=>"'"+String(value).replace(/'/g,"'\\''")+"'",
     updateModuleDownloadProgress:()=>{}, consumeModuleDownloadOutput:()=>{},
-    runBackground:async()=>({status:'done',moduleDownloadPath:'/sdcard/Download/ancli-68-v1.2.656-beta.zip'}),
+    runBackground:async(cmd,preface,flags)=>{
+      assert.match(cmd,/ download-module /);
+      assert.ok(!flags.keepLog, 'download-module rejects --keep-log');
+      return {status:'done',moduleDownloadPath:'/data/local/tmp/ancli/module-updates/ancli-68-v1.2.656-beta.zip'};
+    },
     installDownloadedModule:async path=>{installPath=path;},
   });
   vm.runInContext(start,ctx);
   await ctx.startModuleDownload(ctx.data);
-  assert.equal(installPath,'/sdcard/Download/ancli-68-v1.2.656-beta.zip');
+  assert.equal(installPath,'/data/local/tmp/ancli/module-updates/ancli-68-v1.2.656-beta.zip');
   assert.equal(els.aboutDownloadMessage.textContent,'aboutDownloadDone');
 });
 test('KernelSU install stages the verified ZIP outside shared storage and keeps retry available',async()=>{
@@ -57,8 +61,8 @@ test('KernelSU install stages the verified ZIP outside shared storage and keeps 
     runBackground:async cmd=>{command=cmd;return {status:'done'};},
   });
   vm.runInContext(install,ctx);
-  await ctx.installDownloadedModule('/sdcard/Download/ancli-68-v1.2.656-beta.zip',button,message);
-  assert.match(command,/cp '\/sdcard\/Download\/ancli-68-v1\.2\.656-beta\.zip' '\/data\/local\/tmp\/ancli-update-/);
+  await ctx.installDownloadedModule('/data/local/tmp/ancli/module-updates/ancli-68-v1.2.656-beta.zip',button,message);
+  assert.match(command,/cp '\/data\/local\/tmp\/ancli\/module-updates\/ancli-68-v1\.2\.656-beta\.zip' '\/data\/local\/tmp\/ancli-update-/);
   assert.match(command,/ksud module install '\/data\/local\/tmp\/ancli-update-/);
   assert.equal(message.textContent,'aboutInstallDone');
 });

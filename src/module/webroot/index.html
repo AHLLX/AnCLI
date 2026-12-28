@@ -5729,7 +5729,7 @@ function consumeModuleDownloadOutput(text, task) {
 
 async function installDownloadedModule(path, button, messageEl) {
   if (moduleDownloadBusy) return;
-  if (!/^\/sdcard\/Download\/ancli-\d+-v?\d+\.\d+\.\d+(?:-[A-Za-z0-9][A-Za-z0-9.-]*)?\.zip$/.test(path || '')) {
+  if (!/^\/data\/local\/tmp\/ancli\/module-updates\/ancli-\d+-v?\d+\.\d+\.\d+(?:-[A-Za-z0-9][A-Za-z0-9.-]*)?\.zip$/.test(path || '')) {
     messageEl.textContent = uiText('aboutDownloadFailed');
     return;
   }
@@ -5742,8 +5742,8 @@ async function installDownloadedModule(path, button, messageEl) {
   // 2026-11-16：安装命令必须保持为完整 shell 语句，不能使用 keepLog。
   // runBackground 的 keepLog 会在命令尾部追加参数，追加到 `fi` 后会让 shell
   // 语法失效，表现为任务只有 meta 文件、没有 exit 文件，按钮一直卡住。
-  // ksud switches to the global mount namespace; stage the verified ZIP under
-  // /data/local/tmp so the shared-storage /sdcard mount cannot disappear there.
+  // Stage a separate install copy of the verified ZIP under
+  // /data/local/tmp so cleanup preserves the original download.
   const stagedPath = '/data/local/tmp/ancli-update-' + Date.now() + '-' + path.split('/').pop();
   const installCmd =
     'if ! cp ' + shQuote(path) + ' ' + shQuote(stagedPath) + '; then echo "无法将更新包暂存到 /data/local/tmp" >&2; exit 1; fi; ' +
@@ -5800,7 +5800,7 @@ async function startModuleDownload(data) {
     const task = await runBackground(
       ANCLI + ' download-module --url=' + shQuote(data.zip_url) + ' --version=' + shQuote(data.latest_version || '') + ' --code=' + shQuote(String(data.latest_version_code || '')),
       '',
-      { keepLog: true, onOutput: consumeModuleDownloadOutput, timeoutMs: 180000 }
+      { onOutput: consumeModuleDownloadOutput, timeoutMs: 180000 }
     );
     const path = task.moduleDownloadPath || '';
     if (task.status === 'done' && path) {
