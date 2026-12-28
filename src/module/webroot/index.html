@@ -116,7 +116,8 @@ body.ime-open .topbar { backdrop-filter: none; -webkit-backdrop-filter: none; ba
 .seg { display: flex; gap: 2px; max-width: 100%; overflow: hidden; padding: 2px; border-radius: var(--r-pill); background: var(--surface-2); border: 1px solid var(--border); }
 .seg button {
   border: 0; background: transparent; color: var(--muted); cursor: pointer;
-  font: 500 11.5px/1 inherit; padding: 6px 10px; border-radius: var(--r-pill); transition: .16s;
+  font: 500 11.5px/1 inherit; padding: 6px 10px; border-radius: var(--r-pill);
+  transition: background .08s ease-out, color .08s ease-out, transform .06s ease-out;
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .seg button.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
@@ -5004,6 +5005,7 @@ async function openSettings() {
 }
 
 async function refreshSettingsInBackground() {
+  const channelGenAtStart = channelSelectionGeneration;
   try {
     const cfg = JSON.parse(await ancli('config --json', true));
     document.getElementById('setCwd').value = cfg.default_cwd || '';
@@ -5013,7 +5015,9 @@ async function refreshSettingsInBackground() {
     document.getElementById('setLang').value = cfg.lang === 'en' ? 'en' : uiLang;
     document.getElementById('setAgentMemory').value = cfg.agent_memory === 'disabled' ? 'disabled' : 'enabled';
     if (cfg.container_profile) renderContainerProfileOptions(cfg.container_profile);
-    if (cfg.update_channel) updateChannelUI(cfg.update_channel);
+    if (cfg.update_channel && channelGenAtStart === channelSelectionGeneration) {
+      updateChannelUI(cfg.update_channel);
+    }
     setSettingsStatus(cfg, latestStatus);
   } catch (e) { /* Keep the immediate local defaults if the bridge is busy. */ }
   try { await loadContainerSettings(); } catch (e) { /* Keep fallback */ }
@@ -5661,7 +5665,12 @@ document.getElementById('aboutGithub').addEventListener('click', e => {
     window.open('https://github.com/AHLLX/AnCLI', '_blank');
   });
 });
-let currentModuleChannel = 'stable';
+let currentModuleChannel = (() => {
+  try { return localStorage.getItem('ancli_update_channel') === 'beta' ? 'beta' : 'stable'; } catch (e) { return 'stable'; }
+})();
+let channelSelectionGeneration = 0;
+let channelSaveInFlight = false;
+let channelSaveQueued = null;
 let moduleDownloadBusy = false;
 let moduleChannelUpdate = null;
 
@@ -5695,6 +5704,7 @@ function updateChannelUI(channel) {
   const nextChannel = channel === 'beta' ? 'beta' : 'stable';
   const channelChanged = nextChannel !== currentModuleChannel;
   currentModuleChannel = nextChannel;
+  try { localStorage.setItem('ancli_update_channel', nextChannel); } catch (e) { /* ignore */ }
   // 切换通道后，旧通道的提示不再代表当前选择，等待新的检查结果。
   if (channelChanged) setModuleUpdateIndicator(null);
   const btnStable = document.getElementById('chanStable');
@@ -5703,6 +5713,22 @@ function updateChannelUI(channel) {
     btnStable.classList.toggle('active', currentModuleChannel === 'stable');
     btnBeta.classList.toggle('active', currentModuleChannel === 'beta');
   }
+}
+
+function selectModuleChannel(channel) {
+  const nextChannel = channel === 'beta' ? 'beta' : 'stable';
+  channelSelectionGeneration++;
+  updateChannelUI(nextChannel);
+  channelSaveQueued = nextChannel;
+  if (channelSaveInFlight) return;
+  channelSaveInFlight = true;
+  (async () => {
+    while (channelSaveQueued) {
+      const target = channelSaveQueued;
+      channelSaveQueued = null;
+      try { await ancli('config --set update_channel=' + target, true); } catch (e) { /* keep optimistic UI */ }
+    }
+  })().finally(() => { channelSaveInFlight = false; });
 }
 
 function setModuleCheckControls(disabled) {
@@ -5849,13 +5875,11 @@ async function startModuleDownload(data) {
 
 document.getElementById('chanStable').onclick = (e) => {
   e.stopPropagation();
-  updateChannelUI('stable');
-  void ancli('config --set update_channel=stable', true);
+  selectModuleChannel('stable');
 };
 document.getElementById('chanBeta').onclick = (e) => {
   e.stopPropagation();
-  updateChannelUI('beta');
-  void ancli('config --set update_channel=beta', true);
+  selectModuleChannel('beta');
 };
 
 async function runCheckModuleUpdate() {

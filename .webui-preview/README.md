@@ -35,6 +35,8 @@ $prof = Join-Path $PWD '.webui-preview\chrome-profile'
 $uri = ([System.Uri](Resolve-Path '.webui-preview\preview-light.html').Path).AbsoluteUri
 
 # 手机窄屏 (412x900)
+# 注意：Windows Chrome 的 --headless=new 会强制最小视口宽度 500px，直接传 --window-size=412,900
+# 会按 500px 排版再裁切右侧 88px。建议用 520px 外壳包一层 412px iframe，或使用 DevTools 模拟。
 Start-Process -FilePath $chrome -Wait -ArgumentList @(
   '--headless=new', '--disable-gpu', '--hide-scrollbars',
   '--virtual-time-budget=4000', '--window-size=412,900',

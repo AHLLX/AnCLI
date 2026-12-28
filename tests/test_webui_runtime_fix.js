@@ -108,3 +108,35 @@ test('background proxy check updates mode when config switched to direct',async(
   assert.equal(state.proxyUrl,'');
   assert.deepEqual(states.at(-1),['','direct','unknown',null]);
 });
+
+test('channel toggle updates immediately, coalesces rapid saves, and ignores stale config reads',async()=>{
+  const store=new Map();
+  const makeBtn=()=>({active:false,classList:{toggle(name,on){if(name==='active')this._on=on;},_on:false}});
+  const els={chanStable:makeBtn(),chanBeta:makeBtn()};
+  const calls=[];
+  let releaseFirst;
+  const ctx=vm.createContext({
+    document:{getElementById:id=>els[id]||null},
+    localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)},
+    setModuleUpdateIndicator(){},
+    ancli:cmd=>{calls.push(cmd);if(calls.length===1)return new Promise(r=>{releaseFirst=r;});return Promise.resolve('');},
+  });
+  const start=script.indexOf('let currentModuleChannel =');
+  const end=script.indexOf('function setModuleCheckControls(');
+  vm.runInContext(script.slice(start,end),ctx);
+  // Stale config read started before user clicked beta must not revert beta back to stable.
+  const staleGen=ctx.eval?0:vm.runInContext('channelSelectionGeneration',ctx);
+  ctx.selectModuleChannel('beta');
+  assert.equal(vm.runInContext('currentModuleChannel',ctx),'beta');
+  assert.equal(store.get('ancli_update_channel'),'beta');
+  ctx.selectModuleChannel('stable');
+  ctx.selectModuleChannel('beta');
+  assert.equal(calls.length,1);
+  assert.equal(calls[0],'config --set update_channel=beta');
+  assert.notEqual(staleGen,vm.runInContext('channelSelectionGeneration',ctx));
+  releaseFirst('');
+  await new Promise(r=>setImmediate(r));
+  assert.equal(calls.length,2);
+  assert.equal(calls[1],'config --set update_channel=beta');
+  assert.equal(vm.runInContext('currentModuleChannel',ctx),'beta');
+});
