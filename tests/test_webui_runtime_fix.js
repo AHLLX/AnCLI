@@ -63,7 +63,10 @@ test('KernelSU install stages the verified ZIP outside shared storage and keeps 
   vm.runInContext(install,ctx);
   await ctx.installDownloadedModule('/data/local/tmp/ancli/module-updates/ancli-68-v1.2.656-beta.zip',button,message);
   assert.match(command,/cp '\/data\/local\/tmp\/ancli\/module-updates\/ancli-68-v1\.2\.656-beta\.zip' '\/data\/local\/tmp\/ancli-update-/);
+  assert.match(command,/\/data\/local\/tmp\/ancli\/\.webui_upgrade/);
+  assert.match(command,/'68'/);
   assert.match(command,/ksud module install '\/data\/local\/tmp\/ancli-update-/);
+  assert.match(command,/rm -f '\/data\/local\/tmp\/ancli\/\.webui_upgrade'/);
   assert.equal(message.textContent,'aboutInstallDone');
 });
 test('first-run welcome guide chains into unconfigured agent memory prompt cleanly',()=>{

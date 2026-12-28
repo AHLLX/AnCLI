@@ -5788,14 +5788,19 @@ async function installDownloadedModule(path, button, messageEl) {
   // 语法失效，表现为任务只有 meta 文件、没有 exit 文件，按钮一直卡住。
   // Stage a separate install copy of the verified ZIP under
   // /data/local/tmp so cleanup preserves the original download.
-  const stagedPath = '/data/local/tmp/ancli-update-' + Date.now() + '-' + path.split('/').pop();
+  const zipName = path.split('/').pop();
+  const codeMatch = zipName.match(/^ancli-(\d+)-/);
+  const upgradeCode = codeMatch ? codeMatch[1] : '';
+  const stagedPath = '/data/local/tmp/ancli-update-' + Date.now() + '-' + zipName;
+  const markerPath = '/data/local/tmp/ancli/.webui_upgrade';
   const installCmd =
     'if ! cp ' + shQuote(path) + ' ' + shQuote(stagedPath) + '; then echo "无法将更新包暂存到 /data/local/tmp" >&2; exit 1; fi; ' +
     'chmod 644 ' + shQuote(stagedPath) + ' || exit 1; ' +
+    'mkdir -p /data/local/tmp/ancli && printf "%s %s\\n" "$(date +%s)" ' + shQuote(upgradeCode) + ' > ' + shQuote(markerPath) + ' && chmod 600 ' + shQuote(markerPath) + ' || true; ' +
     'if [ -x /data/adb/ksud ]; then /data/adb/ksud module install ' + shQuote(stagedPath) +
     '; elif [ -x /data/adb/ksu/bin/ksud ]; then /data/adb/ksu/bin/ksud module install ' + shQuote(stagedPath) +
     '; elif [ -x /data/adb/ap/bin/ksud ]; then /data/adb/ap/bin/ksud module install ' + shQuote(stagedPath) +
-    '; else echo "ksud 不可用" >&2; exit 127; fi; rc=$?; rm -f ' + shQuote(stagedPath) + '; exit "$rc"';
+    '; else echo "ksud 不可用" >&2; rm -f ' + shQuote(markerPath) + ' ' + shQuote(stagedPath) + '; exit 127; fi; rc=$?; rm -f ' + shQuote(markerPath) + ' ' + shQuote(stagedPath) + '; exit "$rc"';
   try {
     const task = await runBackground(installCmd, '', { timeoutMs: 180000 });
     if (task.status === 'done') {

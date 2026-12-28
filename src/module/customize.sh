@@ -84,6 +84,7 @@ fi
 # 从 module.prop 动态读取版本号用于刷入日志横幅，避免硬编码与发布元数据脱节
 MODULE_VERSION="$(grep '^version=' "${MODPATH:-$(dirname "$0")}/module.prop" 2>/dev/null | cut -d= -f2)"
 [ -n "$MODULE_VERSION" ] || MODULE_VERSION="unknown"
+MODULE_VERSION_CODE="$(grep '^versionCode=' "${MODPATH:-$(dirname "$0")}/module.prop" 2>/dev/null | cut -d= -f2 | tr -cd '0-9')"
 
 ui_print "============================================"
 ui_print "  AnCLI Bootstrap Installer ${MODULE_VERSION}"
@@ -93,6 +94,22 @@ ui_print ""
 # Language is the first installer choice. Create only the small input scratch
 # directory before asking; the normal setup banner follows the selection.
 mkdir -p "$ANCLI_DIR"
+_webui_upgrade=0
+_webui_upgrade_marker="$ANCLI_DIR/.webui_upgrade"
+if [ -f "$_webui_upgrade_marker" ]; then
+    read -r _wu_ts _wu_code < "$_webui_upgrade_marker" 2>/dev/null || { _wu_ts=0; _wu_code=""; }
+    rm -f "$_webui_upgrade_marker" 2>/dev/null || true
+    _wu_ts=$(printf '%s' "$_wu_ts" | tr -d '\r')
+    _wu_code=$(printf '%s' "$_wu_code" | tr -d '\r')
+    case "$_wu_ts" in ''|*[!0-9]*) _wu_ts=0 ;; esac
+    _wu_now=$(date +%s 2>/dev/null || echo 0)
+    case "$_wu_now" in ''|*[!0-9]*) _wu_now=0 ;; esac
+    _wu_age=$((_wu_now - _wu_ts))
+    if [ -n "$MODULE_VERSION_CODE" ] && [ "$_wu_code" = "$MODULE_VERSION_CODE" ] && \
+       [ "$_wu_now" -gt 0 ] && [ "$_wu_ts" -gt 0 ] && [ "$_wu_age" -ge 0 ] && [ "$_wu_age" -le 300 ]; then
+        _webui_upgrade=1
+    fi
+fi
 read_container_key() {
     _key_result=""
     _key_file="$ANCLI_DIR/.container-key.$$"
@@ -113,13 +130,24 @@ read_container_key() {
     rm -f "$_key_file"
     [ -n "$_key_result" ]
 }
-ui_print "Select installer language / 选择安装语言"
-ui_print "Volume Up: 中文  |  Volume Down: English"
-if [ -x /system/bin/getevent ] && read_container_key 8; then
-    case "$_key_result" in *KEY_VOLUMEDOWN*) INSTALL_LANG="en" ;; *) INSTALL_LANG="zh" ;; esac
+if [ "${_webui_upgrade:-0}" -eq 1 ]; then
+    _saved_lang=""
+    for _lf in "$ROOTFS/root/.ancli-config.json" "$ANCLI_DIR/container-config.json"; do
+        [ -f "$_lf" ] || continue
+        _saved_lang=$(sed -n 's/^[[:space:]]*"lang"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$_lf" 2>/dev/null | head -n 1)
+        [ -n "$_saved_lang" ] && break
+    done
+    case "$_saved_lang" in en) INSTALL_LANG="en" ;; *) INSTALL_LANG="zh" ;; esac
+    ui_print "WebUI upgrade detected; keeping data and skipping volume-key prompts / 检测到 WebUI 自动升级，保留数据并跳过按键确认"
 else
-    INSTALL_LANG="zh"
-    ui_print "No key detected; defaulting to Chinese / 无按键输入，默认中文"
+    ui_print "Select installer language / 选择安装语言"
+    ui_print "Volume Up: 中文  |  Volume Down: English"
+    if [ -x /system/bin/getevent ] && read_container_key 8; then
+        case "$_key_result" in *KEY_VOLUMEDOWN*) INSTALL_LANG="en" ;; *) INSTALL_LANG="zh" ;; esac
+    else
+        INSTALL_LANG="zh"
+        ui_print "No key detected; defaulting to Chinese / 无按键输入，默认中文"
+    fi
 fi
 installer_text() { if [ "$INSTALL_LANG" = en ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
 installer_abort() {
@@ -244,6 +272,12 @@ fi
 if [ -n "$_existing_reason" ]; then
     ui_print "--------------------------------"
     ui_print "$(installer_text "$_existing_reason" "$_existing_reason_en")"
+    if [ "${_webui_upgrade:-0}" -eq 1 ]; then
+        [ -f "$ROOTFS/bin/bash" ] || installer_abort '容器缺少基础 shell，无法自动修补；已保留现有数据并停止安装。' 'The container is missing its base shell and cannot be repaired automatically. Existing data was kept and installation stopped.'
+        _repair_existing=true
+        ui_print "$(installer_text '>> WebUI 自动升级：已自动选择保留数据并修补。' '>> WebUI upgrade: automatically keeping data and repairing.')"
+        ui_print "--------------------------------"
+    else
     ui_print "$(installer_text '音量上：清理数据并重新选择规格' 'Volume Up: clean the container and choose a profile again')"
     ui_print "$(installer_text '音量下：保留数据并尝试修补继续' 'Volume Down: keep data and attempt a repair')"
     ui_print "$(installer_text '20 秒无操作：保留数据并停止安装' 'No input for 20 seconds: keep data and stop installation')"
@@ -268,6 +302,7 @@ if [ -n "$_existing_reason" ]; then
         installer_abort '未检测到选择，保留数据并停止安装。' 'No key selection detected; data was kept and installation stopped.'
     fi
     ui_print "--------------------------------"
+    fi
 fi
 
 _defer_this_install=false
@@ -282,6 +317,11 @@ if [ ! -f "$ROOTFS/bin/bash" ]; then
         case "$_saved_profile" in minimal|standard|developer|full) _container_profile="$_saved_profile" ;; esac
         ui_print "$(installer_text '>> 发现已有容器配置，但容器尚未安装。' '>> Existing container settings found, but the container is not installed.')"
     fi
+    if [ "${_webui_upgrade:-0}" -eq 1 ]; then
+        _container_mode="deferred"
+        _defer_this_install=true
+        ui_print "$(installer_text '>> WebUI 自动升级：保留配置，跳过容器安装方式按键选择。' '>> WebUI upgrade: keeping configuration and deferring container setup without prompts.')"
+    else
     while :; do
     _return_to_mode=false
     _container_mode="deferred"
@@ -445,6 +485,7 @@ if [ ! -f "$ROOTFS/bin/bash" ]; then
     [ "$_return_to_mode" = true ] && continue
     break
     done
+    fi
     [ "$_container_mode" = "deferred" ] && _defer_this_install=true
     _container_size=0
     if [ "$_config_exists" = true ]; then

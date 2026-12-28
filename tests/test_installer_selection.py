@@ -29,7 +29,7 @@ def run_selection(tmp_path, initial=None, sequences=(), rootfs=False, healthy=Fa
     fake.write_text('''#!/bin/bash\nn=0; [ -f "$EVENT_DIR/count" ] && n=$(cat "$EVENT_DIR/count"); n=$((n+1)); echo "$n" > "$EVENT_DIR/count"\nif [ -f "$EVENT_DIR/$n" ]; then cat "$EVENT_DIR/$n"; sleep 5; fi\n''', encoding='utf-8')
     fake.chmod(0o755)
     source = SOURCE.read_text(encoding='utf-8')
-    key_block = source[source.index('read_container_key() {'):source.index('ui_print "Select installer language')]
+    key_block = source[source.index('read_container_key() {'):source.index('if [ "${_webui_upgrade:-0}" -eq 1 ]; then')]
     i18n_block = source[source.index('installer_text() {'):source.index('if [ "$HOST_ARCH" = "unknown" ]')]
     block = source[source.index('# 1.2 容器尚未安装时'):source.index('\n_container_mode=$(sed', source.index('# 1.2 容器尚未安装时'))]
     combined = key_block + '\n' + i18n_block + '\n' + block
@@ -116,6 +116,61 @@ def test_cancel_clean_preserves_everything(tmp_path):
     output, config = run_selection(tmp_path, initial, [UP, DOWN], rootfs=True, expect_failure=True)
     assert '已取消清理' in output
     assert config == initial and (tmp_path / 'ancli/rootfs/personal').read_text() == 'keep'
+
+
+def test_webui_upgrade_marker_keeps_data_without_volume_keys(tmp_path):
+    import time as _time
+    source = SOURCE.read_text(encoding='utf-8')
+    base = tmp_path / 'ancli'
+    base.mkdir()
+    (base / 'rootfs/bin').mkdir(parents=True)
+    (base / 'rootfs/bin/bash').write_text('preserve')
+    (base / 'rootfs/usr/bin').mkdir(parents=True)
+    (base / 'rootfs/usr/bin/python3').write_text('python')
+    (base / 'rootfs/personal').write_text('keep')
+    config = base / 'container-config.json'
+    initial = {'profile': 'full', 'install_mode': 'installed', 'network_mode': 'system'}
+    config.write_text(json.dumps(initial), encoding='utf-8')
+    old_prop = tmp_path / 'old-module.prop'
+    old_prop.write_text('version=v1.2.683-beta\nversionCode=95\n', encoding='utf-8')
+    marker = base / '.webui_upgrade'
+    marker.write_text(f"{int(_time.time())} 98\n", encoding='utf-8', newline='\n')
+
+    marker_block = source[source.index('_webui_upgrade=0'):source.index('read_container_key() {')]
+    i18n_block = source[source.index('installer_text() {'):source.index('if [ "$HOST_ARCH" = "unknown" ]')]
+    sel_block = source[source.index('# 1.2 容器尚未安装时'):source.index('\n_container_mode=$(sed', source.index('# 1.2 容器尚未安装时'))]
+
+    def posix(path):
+        value = str(path).replace('\\', '/')
+        return '/' + value[0].lower() + value[2:] if len(value) > 1 and value[1] == ':' else value
+
+    combined = (marker_block + '\n' + i18n_block + '\n' + sel_block).replace(
+        '/data/adb/modules/ancli/module.prop', '"$ANCLI_TEST_OLD_PROP"'
+    ).replace('/system/bin/getevent', '/nonexistent/getevent')
+    script = tmp_path / 'webui_upgrade.sh'
+    script.write_text(
+        '#!/bin/bash\nINSTALL_LANG=zh\nMODULE_VERSION_CODE=98\n'
+        'ui_print() { printf \'%s\\n\' "$*"; }\nabort() { echo "$*"; exit 1; }\n'
+        + combined,
+        encoding='utf-8',
+    )
+    env = dict(os.environ, ANCLI_DIR=posix(base), ROOTFS=posix(base / 'rootfs'),
+               ANCLI_TEST_OLD_PROP=posix(old_prop), BIN_DIR=posix(base / 'bin'),
+               MODULE_VERSION='v1.2.686-beta')
+    r = subprocess.run([BASH, posix(script)], env=env, text=True, encoding='utf-8', capture_output=True, timeout=15)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert 'WebUI 自动升级：已自动选择保留数据并修补' in r.stdout
+    assert not marker.exists()
+    assert (base / 'rootfs/personal').read_text(encoding='utf-8') == 'keep'
+    assert json.loads(config.read_text(encoding='utf-8')) == initial
+
+    # Wrong versionCode must not skip the manual prompt.
+    marker.write_text(f"{int(_time.time())} 97\n", encoding='utf-8')
+    r_bad = subprocess.run([BASH, posix(script)], env=env, text=True, encoding='utf-8', capture_output=True, timeout=15)
+    assert r_bad.returncode != 0
+    assert '未检测到选择，保留数据并停止安装' in r_bad.stdout
+    assert not marker.exists()
+
 
 
 def test_mounted_data_blocks_clean_even_after_confirmation(tmp_path):
