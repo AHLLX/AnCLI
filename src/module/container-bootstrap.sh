@@ -310,9 +310,10 @@ profile_description() {
 
 apply_network_mode() {
     network="$1"
+    unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY npm_config_proxy npm_config_https_proxy NPM_CONFIG_PROXY NPM_CONFIG_HTTPS_PROXY
     case "$network" in
         direct)
-            unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY npm_config_proxy npm_config_https_proxy NPM_CONFIG_PROXY NPM_CONFIG_HTTPS_PROXY
+            export no_proxy="localhost,127.0.0.1,::1,0.0.0.0" NO_PROXY="localhost,127.0.0.1,::1,0.0.0.0"
             ;;
         manual)
             proxy_url=""
@@ -322,9 +323,9 @@ apply_network_mode() {
             if [ -z "$proxy_url" ] && [ -f "$ROOTFS/root/.ancli-config.json" ]; then
                 proxy_url=$(_json_read_file_key "$ROOTFS/root/.ancli-config.json" "proxy_url" || true)
             fi
+            export no_proxy="localhost,127.0.0.1,::1,0.0.0.0" NO_PROXY="localhost,127.0.0.1,::1,0.0.0.0"
             if [ -n "$proxy_url" ]; then
-                export http_proxy="$proxy_url" https_proxy="$proxy_url" all_proxy="$proxy_url" HTTP_PROXY="$proxy_url" HTTPS_PROXY="$proxy_url" ALL_PROXY="$proxy_url"
-                export no_proxy="localhost,127.0.0.1,::1,0.0.0.0" NO_PROXY="localhost,127.0.0.1,::1,0.0.0.0"
+                export http_proxy="$proxy_url" https_proxy="$proxy_url" all_proxy="$proxy_url" HTTP_PROXY="$proxy_url" HTTPS_PROXY="$proxy_url" ALL_PROXY="$proxy_url" npm_config_proxy="$proxy_url" npm_config_https_proxy="$proxy_url"
             else
                 say "[WARN] manual 网络模式未配置 proxy_url，将按当前环境直连" >&2
             fi
@@ -501,7 +502,10 @@ get_detected_proxy() {
     # settings、dumpsys、确认关闭和最近缓存回退，避免状态页与 PRoot 使用不同结果。
     if [ "$_gp_mode" = "system" ] && [ -f "$ANCLI_DIR/bin/ancli_env.sh" ]; then
         _gp_saved_path="$PATH"
+        _gp_saved_only="${ANCLI_PROXY_ONLY:-}"
+        ANCLI_PROXY_ONLY=1
         . "$ANCLI_DIR/bin/ancli_env.sh" 2>/dev/null || true
+        if [ -n "$_gp_saved_only" ]; then ANCLI_PROXY_ONLY="$_gp_saved_only"; else unset ANCLI_PROXY_ONLY; fi
         PATH="$_gp_saved_path"
         export PATH
         for _gp_env in "${http_proxy:-}" "${https_proxy:-}" "${all_proxy:-}"; do
@@ -510,6 +514,7 @@ get_detected_proxy() {
                 return 0
             fi
         done
+        return 0
     fi
     _gp_now=$(date +%s 2>/dev/null || echo 0)
     case "$_gp_now" in ''|*[!0-9]*) _gp_now=0 ;; esac
@@ -728,7 +733,6 @@ status_json() {
     [ -n "$network" ] || network="system"
     proxy_url="$(json_value proxy_url)"
     _status_mirror="$(json_value mirror)"; [ -n "$_status_mirror" ] || _status_mirror=tuna
-    apply_network_mode "$network"
 
     ready=false
     rootfs_arch="none"
@@ -1858,7 +1862,7 @@ case "$action" in
         done
         case "$_test_mode" in system|manual|direct) ;; *) say "[X] Invalid network mode"; exit 2 ;; esac
         [ -f "$ANCLI_DIR/install-network.sh" ] || { say "[X] Network helper missing"; exit 1; }
-        unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
+        unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY npm_config_proxy npm_config_https_proxy NPM_CONFIG_PROXY NPM_CONFIG_HTTPS_PROXY
         . "$ANCLI_DIR/install-network.sh"
         export ANCLI_NETWORK_VERBOSE=1 ANCLI_PROXY_TEST_TIMEOUT=5
         _test_rc=0
@@ -1866,13 +1870,10 @@ case "$action" in
         ancli_install_network "$_test_mode" "$_test_proxy" || _test_rc=$?
         ancli_probe_ping_sites
         ancli_probe_route
-        if [ "$_test_mode" = system ]; then
-            if [ -n "${_ancli_candidate:-}" ] && [ -n "${_ancli_host:-}" ] && [ -n "${_ancli_port:-}" ]; then
-                printf '%s %s %s\n' "$_ancli_host" "$_ancli_port" "$(date +%s)" > "$ANCLI_DIR/.proxy_cache" &&
-                    cp -f "$ANCLI_DIR/.proxy_cache" "$ANCLI_DIR/.proxy_cache_last" || true
-            else
-                rm -f "$ANCLI_DIR/.proxy_cache" "$ANCLI_DIR/.proxy_cache_last"
-            fi
+        # Never write proxy caches back from a manual diagnostic probe; only
+        # purge stale caches when system probing confirmed no active proxy.
+        if [ "$_test_mode" = system ] && [ "${_ancli_probe_ok:-0}" -eq 1 ] && [ -z "${_ancli_candidate:-}" ]; then
+            rm -f "$ANCLI_DIR/.proxy_cache" "$ANCLI_DIR/.proxy_cache_last"
         fi
         if [ "$_test_rc" -ne 0 ]; then
             _ancli_append_op "network-test" "module" "failed" "$_test_rc" "网络与代理连通性测试失败 (${_test_mode})" "ancli container network-test --network=${_test_mode}" ""

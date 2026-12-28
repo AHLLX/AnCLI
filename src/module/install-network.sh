@@ -8,27 +8,57 @@ ancli_install_network() {
     _ancli_host=""
     _ancli_port=""
     _ancli_proxy=""
+    _ancli_probe_ok=0
+    unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY npm_config_proxy npm_config_https_proxy NPM_CONFIG_PROXY NPM_CONFIG_HTTPS_PROXY
     case "$_ancli_mode" in
         direct)
-            unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
+            export no_proxy="localhost,127.0.0.1,::1,0.0.0.0" NO_PROXY="localhost,127.0.0.1,::1,0.0.0.0"
             echo ">> 网络：直连模式。"
             return 0 ;;
         manual) _ancli_candidate="$_ancli_manual" ;;
         *)
             _ancli_setting=$(settings get global http_proxy 2>/dev/null | head -n 1 | tr -d '\r')
-            case "$_ancli_setting" in ''|null|:0|0.0.0.0:0) ;; *) _ancli_candidate="$_ancli_setting" ;; esac
+            case "$_ancli_setting" in
+                ''|null|:0|0.0.0.0:0|*[!a-zA-Z0-9.:-]*|:*|*:|*:*:*) ;;
+                *:*) _ancli_candidate="$_ancli_setting" ;;
+            esac
             if [ -z "$_ancli_candidate" ]; then
-                _ancli_info=$(dumpsys connectivity 2>/dev/null | grep -i 'HttpProxy:' | head -n 1)
-                _ancli_host=$(printf '%s\n' "$_ancli_info" | sed -n 's/.*HttpProxy:[[:space:]]*\[\([^] ]*\)\].*/\1/p')
-                _ancli_port=$(printf '%s\n' "$_ancli_info" | sed -n 's/.*HttpProxy:[[:space:]]*\[[^]]*\][[:space:]]*\([0-9][0-9]*\).*/\1/p')
-                [ -n "$_ancli_host" ] && [ -n "$_ancli_port" ] && _ancli_candidate="$_ancli_host:$_ancli_port"
+                _ancli_dumpsys=$(dumpsys connectivity 2>/dev/null | awk '
+                    { gsub(/\r/, "") }
+                    /Active default network:/ { active = $NF; id = ""; seen = 1; next }
+                    /NetworkAgentInfo|NetworkProviders/ { seen = 1 }
+                    /NetworkAgentInfo/ {
+                        id = $0
+                        sub(/^.*network\{/, "", id)
+                        sub(/\}.*/, "", id)
+                    }
+                    /[Hh][Tt][Tt][Pp][Pp][Rr][Oo][Xx][Yy]:[[:space:]]*\[[^] ]+\]/ {
+                        if (!first) first = $0
+                        if (id ~ /^[0-9]+$/) proxies[id] = $0
+                    }
+                    END {
+                        if (active == "" && first) print first
+                        else if (active in proxies) print proxies[active]
+                        if (seen) print "__ANCLI_CONN_SEEN__"
+                    }
+                ')
+                case "$_ancli_dumpsys" in
+                    *__ANCLI_CONN_SEEN__*) _ancli_probe_ok=1 ;;
+                esac
+                _ancli_info=$(printf '%s\n' "$_ancli_dumpsys" | grep -v '^__ANCLI_CONN_SEEN__$' | head -n 1)
+                if [ -n "$_ancli_info" ]; then
+                    _ancli_host=$(printf '%s\n' "$_ancli_info" | sed -n 's/.*[Hh][Tt][Tt][Pp][Pp][Rr][Oo][Xx][Yy]:[[:space:]]*\[\([^] ]*\)\].*/\1/p')
+                    _ancli_port=$(printf '%s\n' "$_ancli_info" | sed -n 's/.*[Hh][Tt][Tt][Pp][Pp][Rr][Oo][Xx][Yy]:[[:space:]]*\[[^]]*\][[:space:]]*\([0-9][0-9]*\).*/\1/p')
+                    case "$_ancli_host" in ''|null) _ancli_host="" ;; esac
+                    case "$_ancli_port" in ''|0|*[!0-9]*) _ancli_port="" ;; esac
+                    [ -n "$_ancli_host" ] && [ -n "$_ancli_port" ] && _ancli_candidate="$_ancli_host:$_ancli_port" || { _ancli_host=""; _ancli_port=""; }
+                fi
             fi
-            [ -n "$_ancli_candidate" ] || _ancli_candidate="${https_proxy:-${http_proxy:-${HTTPS_PROXY:-${HTTP_PROXY:-}}}}"
             ;;
     esac
     if [ -z "$_ancli_candidate" ]; then
+        export no_proxy="localhost,127.0.0.1,::1,0.0.0.0" NO_PROXY="localhost,127.0.0.1,::1,0.0.0.0"
         if [ "$_ancli_mode" = manual ]; then
-            unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
             if [ "${ANCLI_SKIP_PROXY_CONNECTIVITY_TEST:-0}" = 1 ] || [ "${ANCLI_ALLOW_EMPTY_MANUAL_PROXY:-0}" = 1 ]; then
                 return 0
             fi
@@ -53,11 +83,11 @@ ancli_install_network() {
     esac
     _ancli_host=${_ancli_address%:*}; _ancli_port=${_ancli_address##*:}
     case "$_ancli_port" in ''|*[!0-9]*) echo ">> 网络：代理端口无效。"; return 1 ;; esac
-    if [ -z "$_ancli_host" ] || [ "${#_ancli_port}" -gt 5 ] || [ "$_ancli_port" -lt 1 ] || [ "$_ancli_port" -gt 65535 ]; then
+    if [ -z "$_ancli_host" ] || [ "$_ancli_host" = "null" ] || [ "${#_ancli_port}" -gt 5 ] || [ "$_ancli_port" -lt 1 ] || [ "$_ancli_port" -gt 65535 ]; then
         echo ">> 网络：代理地址无效。"; return 1
     fi
     _ancli_proxy="${_ancli_scheme}://$_ancli_host:$_ancli_port"
-    export http_proxy="$_ancli_proxy" https_proxy="$_ancli_proxy" HTTP_PROXY="$_ancli_proxy" HTTPS_PROXY="$_ancli_proxy"
+    export http_proxy="$_ancli_proxy" https_proxy="$_ancli_proxy" HTTP_PROXY="$_ancli_proxy" HTTPS_PROXY="$_ancli_proxy" npm_config_proxy="$_ancli_proxy" npm_config_https_proxy="$_ancli_proxy"
     unset all_proxy ALL_PROXY
     export no_proxy="localhost,127.0.0.1,::1,0.0.0.0" NO_PROXY="localhost,127.0.0.1,::1,0.0.0.0"
     [ "${ANCLI_NETWORK_VERBOSE:-0}" = 1 ] && echo ">> HTTP 代理：$_ancli_proxy"

@@ -624,6 +624,85 @@ def test_m2_shell_invariants_service_ancli_env_dsh_network_uninstall(tmp_path):
     assert r_sys_active.stdout.strip() == "http://192.168.1.50:8080|http://192.168.1.50:8080"
     assert "192.168.1.50 8080 " in (ancli_dir / ".proxy_cache").read_text(encoding="utf-8")
 
+
+    # A current timestamp must not hide a handover or a proxy removed from the same Wi-Fi.
+    for network, expected in [('119', 'http://192.168.1.60:9090'), ('120', ''), ('none', '')]:
+        (sys_fakebin / "dumpsys").write_text(
+            "#!/bin/sh\n"
+            "echo 'NetworkAgentInfo{network{118} lp{{HttpProxy: [192.168.1.50] 8080}}}'\n"
+            "echo 'NetworkAgentInfo{network{119} lp{{HttpProxy: [192.168.1.60] 9090}}}'\n"
+            "echo 'NetworkAgentInfo{network{120} lp{{InterfaceName: wlan0}}}'\n"
+            f"echo 'Active default network: {network}'\n",
+            encoding="utf-8", newline="\n",
+        )
+        result = run_bash(
+            f'ANCLI_PROXY_ONLY=1; . "{posix(patched_sys_env)}"; printf "%s|%s" "${{https_proxy:-}}" "${{npm_config_https_proxy:-}}"',
+            dict(sys_env, npm_config_https_proxy="http://obsolete.invalid:8080"),
+        )
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == expected + "|" + expected
+        if not expected:
+            assert not (ancli_dir / ".proxy_cache").exists()
+            assert not (ancli_dir / ".proxy_cache_last").exists()
+
+    # CRLF in dumpsys output must still match the active default network.
+    (sys_fakebin / "dumpsys").write_text(
+        "#!/bin/sh\n"
+        "printf 'NetworkAgentInfo{network{118} lp{{HttpProxy: [192.168.1.50] 8080}}}\\r\\n'\n"
+        "printf 'NetworkAgentInfo{network{119} lp{{HttpProxy: [192.168.1.60] 9090}}}\\r\\n'\n"
+        "printf 'Active default network: 119\\r\\n'\n",
+        encoding="utf-8", newline="\n",
+    )
+    r_crlf = run_bash(
+        f'ANCLI_PROXY_ONLY=1; . "{posix(patched_sys_env)}"; printf "%s|%s" "${{https_proxy:-}}" "${{npm_config_https_proxy:-}}"',
+        sys_env,
+    )
+    assert r_crlf.returncode == 0, r_crlf.stderr
+    assert r_crlf.stdout.strip() == "http://192.168.1.60:9090|http://192.168.1.60:9090"
+
+    # install-network.sh must follow Active default network and drop stale inherited env vars.
+    net_helper_sys = posix(ROOT / "src/module/install-network.sh")
+    for network, expected in [('119', 'http://192.168.1.60:9090'), ('120', ''), ('none', '')]:
+        (sys_fakebin / "dumpsys").write_text(
+            "#!/bin/sh\n"
+            "echo 'NetworkAgentInfo{network{118} lp{{HttpProxy: [192.168.1.50] 8080}}}'\n"
+            "echo 'NetworkAgentInfo{network{119} lp{{HttpProxy: [192.168.1.60] 9090}}}'\n"
+            "echo 'NetworkAgentInfo{network{120} lp{{InterfaceName: wlan0}}}'\n"
+            f"echo 'Active default network: {network}'\n",
+            encoding="utf-8", newline="\n",
+        )
+        r_inet = run_bash(
+            f'. "{net_helper_sys}"; ANCLI_SKIP_PROXY_CONNECTIVITY_TEST=1 ancli_install_network system ""; '
+            'printf "%s|%s|%s|%s" "${https_proxy:-}" "${npm_config_https_proxy:-}" "${_ancli_probe_ok:-0}" "${_ancli_candidate:-}"',
+            dict(
+                sys_env,
+                http_proxy="http://obsolete.invalid:8080",
+                https_proxy="http://obsolete.invalid:8080",
+                all_proxy="http://obsolete.invalid:8080",
+                npm_config_proxy="http://obsolete.invalid:8080",
+                npm_config_https_proxy="http://obsolete.invalid:8080",
+            ),
+        )
+        assert r_inet.returncode == 0, r_inet.stderr
+        tail = r_inet.stdout.strip().splitlines()[-1]
+        assert tail == f"{expected}|{expected}|1|{expected.removeprefix('http://')}"
+
+    # network-test must not write proxy caches back; status_json must not probe ancli_env.sh twice.
+    cb_txt = (ROOT / "src/module/container-bootstrap.sh").read_text(encoding="utf-8")
+    nt_block = cb_txt[cb_txt.index("network-test)"):cb_txt.index("install|apply)")]
+    assert '> "$ANCLI_DIR/.proxy_cache"' not in nt_block
+    assert 'cp -f "$ANCLI_DIR/.proxy_cache"' not in nt_block
+    sj_block = cb_txt[cb_txt.index("status_json() {"):cb_txt.index("list_json() {")]
+    assert "apply_network_mode " not in sj_block
+    gp_block = cb_txt[cb_txt.index("get_detected_proxy() {"):cb_txt.index("read_cfg_key() {")]
+    assert "ANCLI_PROXY_ONLY=1" in gp_block
+
+    # module-update.sh must respect ANCLI_ENV_LOADED=1 and container-config.json override on direct calls.
+    mu_txt = (ROOT / "src/module/module-update.sh").read_text(encoding="utf-8")
+    assert 'ANCLI_ENV_LOADED:-0' in mu_txt
+    assert 'container-config.json' in mu_txt
+    assert 'npm_config_proxy npm_config_https_proxy' in mu_txt
+
     # dsh-web-control.sh invariants
     dsh_txt = (ROOT / "src/module/dsh-web-control.sh").read_text(encoding="utf-8")
     runner_body = dsh_txt.split("runner='", 1)[1].split("'\n", 1)[0]

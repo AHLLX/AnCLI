@@ -60,7 +60,7 @@ unset npm_config_proxy npm_config_https_proxy NPM_CONFIG_PROXY NPM_CONFIG_HTTPS_
 # 9. 读取 AnCLI 全局代理配置（/root/.ancli-config.json），按模式分发处理：
 #    - direct：强制直连，清空代理变量（跳过慢速 dumpsys 探测）
 #    - manual：使用配置的 proxy_url（跳过系统探测）
-#    - system（默认）：探测 Android 系统代理（带 30s 缓存与末次成功兜底）
+#    - system（默认）：探测 Android 系统代理（每次核对默认网络，探测不可用时使用近期缓存）
 _ancli_env_json_read_key() {
     _aej_file="$1"
     _aej_key="$2"
@@ -222,78 +222,68 @@ if [ "$ANCLI_PROXY_MODE" = "manual" ]; then
         export HTTP_PROXY="$ANCLI_PROXY_URL" HTTPS_PROXY="$ANCLI_PROXY_URL" ALL_PROXY="$ANCLI_PROXY_URL"
     fi
 elif [ "$ANCLI_PROXY_MODE" != "direct" ]; then
-    # --- Android Wi-Fi / 系统代理自动探测与继承（30 秒有效缓存） ---
-    # dumpsys connectivity 属于跨进程 Binder 慢调用（~1-2s），缓存可显著加快命令启动；
-    # .proxy_cache_last 限时保留最近一次成功探测结果，当系统代理瞬时未广播或 dumpsys 繁忙时
-    # 复用上次代理，避免静默退化为直连而超时。
     PROXY_CACHE="/data/local/tmp/ancli/.proxy_cache"
     PROXY_LAST="/data/local/tmp/ancli/.proxy_cache_last"
     PROXY_HOST=""
     PROXY_PORT=""
-    if [ -f "$PROXY_CACHE" ]; then
-        read -r CACHED_HOST CACHED_PORT CACHED_TS < "$PROXY_CACHE" 2>/dev/null
-        # 校验时间戳为正整数，防止缓存损坏导致异常
-        case "$CACHED_TS" in
-            ''|*[!0-9]*) CACHED_TS=0 ;;
-        esac
-        if [ -n "$CACHED_HOST" ] && [ "$CACHED_TS" -gt 0 ]; then
-            NOW=$(date +%s 2>/dev/null || echo 0)
-            # 缓存有效期 [0, 30) 秒：下界检查防止开机 NTP 校时前时钟回拨导致过期缓存永久生效
-            AGE=$((NOW - CACHED_TS))
-            if [ "$NOW" -gt 0 ] && [ "$AGE" -ge 0 ] && [ "$AGE" -lt 30 ]; then
-                PROXY_HOST="$CACHED_HOST"
-                PROXY_PORT="$CACHED_PORT"
-            fi
-        fi
-    fi
+    _proxy_probe_ok=0
+    # Android's explicit HTTP proxy setting and active Wi-Fi proxy are
+    # separate sources; neither identifies a VPN's upstream server.
+    _proxy_setting=$(settings get global http_proxy 2>/dev/null | head -n 1 | tr -d '\r')
+    case "$_proxy_setting" in
+        ''|null|:0|0.0.0.0:0|*[!a-zA-Z0-9.:-]*|:*|*:|*:*:*) ;;
+        *:*)
+            _proxy_candidate_host=${_proxy_setting%:*}
+            _proxy_candidate_port=${_proxy_setting##*:}
+            case "$_proxy_candidate_port" in ''|0|*[!0-9]*) ;; *) PROXY_HOST="$_proxy_candidate_host"; PROXY_PORT="$_proxy_candidate_port" ;; esac
+            ;;
+    esac
     if [ -z "$PROXY_HOST" ]; then
-        # Android's explicit HTTP proxy setting and active Wi-Fi proxy are
-        # separate sources; neither identifies a VPN's upstream server.
-        _proxy_setting=$(settings get global http_proxy 2>/dev/null | head -n 1 | tr -d '\r')
-        case "$_proxy_setting" in
-            ''|null|:0|0.0.0.0:0|*[!a-zA-Z0-9.:-]*|:*|*:|*:*:*) ;;
-            *:*)
-                _proxy_candidate_host=${_proxy_setting%:*}
-                _proxy_candidate_port=${_proxy_setting##*:}
-                case "$_proxy_candidate_port" in ''|0|*[!0-9]*) ;; *) PROXY_HOST="$_proxy_candidate_host"; PROXY_PORT="$_proxy_candidate_port" ;; esac
-                ;;
+        _dumpsys_probe=$(dumpsys connectivity 2>/dev/null | awk '
+            { gsub(/\r/, "") }
+            /Active default network:/ { active = $NF; id = ""; seen = 1; next }
+            /NetworkAgentInfo|NetworkProviders/ { seen = 1 }
+            /NetworkAgentInfo/ {
+                id = $0
+                sub(/^.*network\{/, "", id)
+                sub(/\}.*/, "", id)
+            }
+            /[Hh][Tt][Tt][Pp][Pp][Rr][Oo][Xx][Yy]:[[:space:]]*\[[^] ]+\]/ {
+                if (!first) first = $0
+                if (id ~ /^[0-9]+$/) proxies[id] = $0
+            }
+            END {
+                if (active == "" && first) print first
+                else if (active in proxies) print proxies[active]
+                if (seen) print "__ANCLI_CONN_SEEN__"
+            }
+        ')
+        case "$_dumpsys_probe" in
+            *__ANCLI_CONN_SEEN__*) _proxy_probe_ok=1 ;;
         esac
-        _proxy_probe_ok=0
-        if [ -z "$PROXY_HOST" ]; then
-            _dumpsys_probe=$(dumpsys connectivity 2>/dev/null | awk '
-                /NetworkAgentInfo|Active default network|NetworkProviders/ { seen = 1 }
-                /[Hh][Tt][Tt][Pp][Pp][Rr][Oo][Xx][Yy]:[[:space:]]*\[[^] ]+\]/ {
-                    if (!found) {
-                        print $0
-                        found = 1
-                    }
-                }
-                END { if (seen) print "__ANCLI_CONN_SEEN__" }
-            ')
-            case "$_dumpsys_probe" in
-                *__ANCLI_CONN_SEEN__*) _proxy_probe_ok=1 ;;
-            esac
-            PROXY_INFO=$(printf '%s\n' "$_dumpsys_probe" | grep -v '^__ANCLI_CONN_SEEN__$' | head -n 1)
-            if [ -n "$PROXY_INFO" ]; then
-                PROXY_HOST=$(printf '%s\n' "$PROXY_INFO" | sed -n 's/.*[Hh][Tt][Tt][Pp][Pp][Rr][Oo][Xx][Yy]:[[:space:]]*\[\([^] ]*\)\].*/\1/p')
-                PROXY_PORT=$(printf '%s\n' "$PROXY_INFO" | sed -ne 's/.*[Hh][Tt][Tt][Pp][Pp][Rr][Oo][Xx][Yy]:[[:space:]]*\[[^]]*\][[:space:]]*\([0-9]*\).*/\1/p')
-                case "$PROXY_HOST" in ''|null) PROXY_HOST="" ;; esac
-                case "$PROXY_PORT" in ''|0|*[!0-9]*) PROXY_PORT="" ;; esac
-                [ -n "$PROXY_HOST" ] && [ -n "$PROXY_PORT" ] || { PROXY_HOST=""; PROXY_PORT=""; }
-            fi
-        fi
-        if [ -n "$PROXY_HOST" ] && [ -n "$PROXY_PORT" ]; then
-            mkdir -p /data/local/tmp/ancli 2>/dev/null || true
-            echo "$PROXY_HOST $PROXY_PORT $(date +%s 2>/dev/null || echo 0)" > "$PROXY_CACHE" 2>/dev/null || true
-            chmod 644 "$PROXY_CACHE" 2>/dev/null || true
-            cp -f "$PROXY_CACHE" "$PROXY_LAST" 2>/dev/null || true
-        elif [ "$_proxy_probe_ok" -eq 1 ]; then
-            # dumpsys connectivity succeeded and confirmed no system proxy is active;
-            # clear stale caches so switching off proxy / changing Wi-Fi takes effect immediately.
-            rm -f "$PROXY_CACHE" "$PROXY_LAST" 2>/dev/null || true
+        PROXY_INFO=$(printf '%s\n' "$_dumpsys_probe" | grep -v '^__ANCLI_CONN_SEEN__$' | head -n 1)
+        if [ -n "$PROXY_INFO" ]; then
+            PROXY_HOST=$(printf '%s\n' "$PROXY_INFO" | sed -n 's/.*[Hh][Tt][Tt][Pp][Pp][Rr][Oo][Xx][Yy]:[[:space:]]*\[\([^] ]*\)\].*/\1/p')
+            PROXY_PORT=$(printf '%s\n' "$PROXY_INFO" | sed -ne 's/.*[Hh][Tt][Tt][Pp][Pp][Rr][Oo][Xx][Yy]:[[:space:]]*\[[^]]*\][[:space:]]*\([0-9]*\).*/\1/p')
+            case "$PROXY_HOST" in ''|null) PROXY_HOST="" ;; esac
+            case "$PROXY_PORT" in ''|0|*[!0-9]*) PROXY_PORT="" ;; esac
+            [ -n "$PROXY_HOST" ] && [ -n "$PROXY_PORT" ] || { PROXY_HOST=""; PROXY_PORT=""; }
         fi
     fi
-    if [ -z "$PROXY_HOST" ] && [ "${_proxy_probe_ok:-0}" -eq 0 ] && [ -f "$PROXY_LAST" ]; then
+    if [ -n "$PROXY_HOST" ] && [ -n "$PROXY_PORT" ]; then
+        mkdir -p /data/local/tmp/ancli 2>/dev/null || true
+        # Publish complete records even when status and downloads start together.
+        for _cache in "$PROXY_CACHE" "$PROXY_LAST"; do
+            if printf '%s %s %s\n' "$PROXY_HOST" "$PROXY_PORT" "$(date +%s 2>/dev/null || echo 0)" > "$_cache.$$" 2>/dev/null; then
+                chmod 644 "$_cache.$$" && mv -f "$_cache.$$" "$_cache" || rm -f "$_cache.$$"
+            fi
+        done
+    elif [ "$_proxy_probe_ok" -eq 1 ]; then
+        # dumpsys connectivity succeeded and confirmed no system proxy is active;
+        # clear stale caches so switching off proxy / changing Wi-Fi takes effect immediately.
+        rm -f "$PROXY_CACHE" "$PROXY_LAST" 2>/dev/null || true
+    fi
+    if [ -z "$PROXY_HOST" ] && [ "$_proxy_probe_ok" -eq 0 ] && [ -f "$PROXY_LAST" ]; then
         read -r LAST_HOST LAST_PORT LAST_TS < "$PROXY_LAST" 2>/dev/null
         case "$LAST_TS" in
             ''|*[!0-9]*) LAST_TS=0 ;;
@@ -325,6 +315,9 @@ if [ -n "${https_proxy:-${http_proxy:-}}" ]; then
     export npm_config_proxy="${http_proxy:-$https_proxy}"
     export npm_config_https_proxy="${https_proxy:-$http_proxy}"
 fi
+
+# WebUI reads the same environment as new download commands, before DNS setup.
+if [ "${ANCLI_PROXY_ONLY:-0}" = 1 ]; then return 0; fi
 
 # 10. 容器 DNS 解析器探测与缓存（每小时刷新一次）
 #     glibc 容器内部无法执行 Android 的 getprop/dumpsys，因此由宿主机侧探出真实 DNS

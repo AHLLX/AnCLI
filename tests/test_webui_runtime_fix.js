@@ -71,3 +71,40 @@ test('first-run welcome guide chains into unconfigured agent memory prompt clean
   assert.match(script,/maybeShowWelcomeGuide[\s\S]*?welcomeGuideNext'\)\?\.focus\(\)/);
   assert.doesNotMatch(script,/Ping 失败可能是 ICMP 被屏蔽/);
 });
+
+test('first proxy address is shown before validation and old results cannot overwrite direct mode',async()=>{
+  const timers=[], states=[];
+  let finish;
+  const ctx=vm.createContext({
+    document:{hidden:false,addEventListener(){}},window:{addEventListener(){}},
+    updateMainProxyBadge:(...args)=>states.push(args),updateProxyIpBadges(){},
+    setTimeout:fn=>timers.push(fn),execCmd:()=>new Promise(resolve=>{finish=resolve;}),
+  });
+  vm.runInContext(script.slice(script.indexOf('let proxyGeneration ='),script.indexOf('function renderProxyProbeResult')),ctx);
+  ctx.showProxySnapshot({proxy_mode:'system',detected_proxy:'localhost:8888'});
+  assert.deepEqual(states[0],['localhost:8888','system','unknown',null]);
+  const pending=timers.shift()();
+  ctx.showProxySnapshot({proxy_mode:'direct',detected_proxy:'localhost:8888'});
+  finish({code:0,stdout:'mode=system\naddress=localhost:8888'});
+  await pending;
+  assert.deepEqual(states.at(-1),['','direct','unknown',null]);
+  assert.equal(timers.length,0);
+});
+
+test('background proxy check updates mode when config switched to direct',async()=>{
+  const timers=[], states=[];
+  let finish;
+  const ctx=vm.createContext({
+    document:{hidden:false,addEventListener(){}},window:{addEventListener(){}},
+    updateMainProxyBadge:(...args)=>states.push(args),updateProxyIpBadges(){},
+    setTimeout:fn=>timers.push(fn),execCmd:()=>new Promise(resolve=>{finish=resolve;}),
+  });
+  vm.runInContext(script.slice(script.indexOf('let proxyGeneration ='),script.indexOf('function renderProxyProbeResult')),ctx);
+  const state=ctx.showProxySnapshot({proxy_mode:'system',detected_proxy:'192.168.1.50:8080'});
+  const pending=timers.shift()();
+  finish({code:0,stdout:'mode=direct\naddress=\n'});
+  await pending;
+  assert.equal(state.mode,'direct');
+  assert.equal(state.proxyUrl,'');
+  assert.deepEqual(states.at(-1),['','direct','unknown',null]);
+});

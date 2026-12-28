@@ -8,8 +8,24 @@ UPDATE_DIR="$ANCLI_DIR/module-updates"
 
 # 模块更新器也可能被宿主脚本或维护工具直接调用。自行加载环境桥接，
 # 确保 system/manual/direct 三种模式与 PRoot 内的下载请求使用同一代理策略。
-if [ -f "$ANCLI_DIR/bin/ancli_env.sh" ]; then
+if [ "${ANCLI_ENV_LOADED:-0}" != "1" ] && [ -f "$ANCLI_DIR/bin/ancli_env.sh" ]; then
+    ANCLI_PROXY_ONLY=1
     . "$ANCLI_DIR/bin/ancli_env.sh" 2>/dev/null || true
+    unset ANCLI_PROXY_ONLY
+    _mu_net=$(sed -n 's/^[[:space:]]*"network_mode"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ANCLI_DIR/container-config.json" 2>/dev/null | head -n 1)
+    case "$_mu_net" in
+        direct)
+            unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY npm_config_proxy npm_config_https_proxy NPM_CONFIG_PROXY NPM_CONFIG_HTTPS_PROXY ;;
+        manual)
+            _mu_proxy=$(sed -n 's/^[[:space:]]*"proxy_url"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ANCLI_DIR/container-config.json" 2>/dev/null | head -n 1)
+            [ -n "$_mu_proxy" ] || _mu_proxy=$(sed -n 's/^[[:space:]]*"proxy_url"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ANCLI_DIR/rootfs/root/.ancli-config.json" 2>/dev/null | head -n 1)
+            if [ -n "$_mu_proxy" ]; then
+                export http_proxy="$_mu_proxy" https_proxy="$_mu_proxy" all_proxy="$_mu_proxy" HTTP_PROXY="$_mu_proxy" HTTPS_PROXY="$_mu_proxy" ALL_PROXY="$_mu_proxy" npm_config_proxy="$_mu_proxy" npm_config_https_proxy="$_mu_proxy"
+                export no_proxy="localhost,127.0.0.1,::1,0.0.0.0" NO_PROXY="localhost,127.0.0.1,::1,0.0.0.0"
+            else
+                unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY npm_config_proxy npm_config_https_proxy NPM_CONFIG_PROXY NPM_CONFIG_HTTPS_PROXY
+            fi ;;
+    esac
 fi
 
 # KernelSU WebUI commands run in a restricted manager namespace where the

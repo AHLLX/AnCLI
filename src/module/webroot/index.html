@@ -1839,11 +1839,18 @@ async function checkPendingActivation() {
 
 async function resolveAncli() {
   // Probe real execution in the manager's namespace, not only file existence.
-  const cmd = 'for p in /data/adb/modules_update/ancli/system/bin/ancli /data/adb/modules/ancli/system/bin/ancli /data/local/tmp/ancli/bin/ancli; do [ -x "$p" ] || continue; "$p" container status --json >/dev/null 2>&1 && { printf "%s\\n" "$p"; exit 0; }; done; command -v ancli 2>/dev/null';
+  const cmd = 'for p in /data/adb/modules_update/ancli/system/bin/ancli /data/adb/modules/ancli/system/bin/ancli /data/local/tmp/ancli/bin/ancli; do [ -x "$p" ] || continue; status=$("$p" container status --json 2>/dev/null) && { printf "%s\\n%s\\n" "$status" "$p"; exit 0; }; done; command -v ancli 2>/dev/null';
   try {
     const r = await execCmd(cmd);
-    const path = (r.stdout || '').trim().split(/\s+/).pop();
-    if (r.code === 0 && /^\/(?:data\/adb\/modules(?:_update)?\/ancli\/system\/bin|data\/local\/tmp\/ancli\/bin|system\/bin)\/ancli$/.test(path)) ANCLI = path;
+    const lines = (r.stdout || '').trim().split(/\r?\n/);
+    const path = lines.pop();
+    if (r.code === 0 && /^\/(?:data\/adb\/modules(?:_update)?\/ancli\/system\/bin|data\/local\/tmp\/ancli\/bin|system\/bin)\/ancli$/.test(path)) {
+      ANCLI = path;
+      if (lines.length) {
+        const snapshot = JSON.parse(strip(lines.join('\n')));
+        if (snapshot.proxy_mode) showProxySnapshot(snapshot);
+      }
+    }
   } catch (_) {}
   return ANCLI;
 }
@@ -3093,6 +3100,9 @@ async function loadStatus() {
   try {
     const s = JSON.parse(await ancli('status --json', true));
     latestStatus = s;
+    if (!lastProxyCheck || s.proxy_mode !== lastProxyCheck.mode || (s.detected_proxy || '') !== lastProxyCheck.proxyUrl) {
+      showProxySnapshot(s);
+    }
     const verText = 'v' + String(s.ancli_version || '?').replace(/^v/i, '');
     document.getElementById('stVer').textContent = verText;
     const aboutVer = document.getElementById('aboutVer');
@@ -3494,7 +3504,7 @@ function applyLanguage(lang) {
   if (typeof updateLogCount === 'function') updateLogCount();
   if (typeof lastVpnStatus !== 'undefined' && lastVpnStatus && typeof updateVpnStatus === 'function') updateVpnStatus(lastVpnStatus);
   if (typeof lastProxyCheck !== 'undefined' && lastProxyCheck) updateMainProxyBadge(lastProxyCheck.proxyUrl, lastProxyCheck.mode, lastProxyCheck.vpn, lastProxyCheck.proxyUrl ? lastProxyCheck.proxyOk : null);
-  else if (latestStatus) updateMainProxyBadge(latestStatus.detected_proxy || '', latestStatus.proxy_mode || 'system', null);
+  else if (latestStatus) updateMainProxyBadge(latestStatus.detected_proxy || '', latestStatus.proxy_mode || 'system', null, null);
   else {
     const headerBadge = document.getElementById('mainProxyBadge');
     if (headerBadge) headerBadge.title = uiText('proxyDetecting');
@@ -4648,7 +4658,8 @@ function setSettingsStatus(cfg, runtime) {
       proxyStatus.style.color = 'var(--faint)';
     }
   }
-  updateMainProxyBadge(currentProxy, mode, null);
+  const knownProxyState = (typeof lastProxyCheck !== 'undefined' && lastProxyCheck && lastProxyCheck.mode === mode && lastProxyCheck.proxyUrl === currentProxy) ? lastProxyCheck : null;
+  updateMainProxyBadge(currentProxy, mode, knownProxyState ? knownProxyState.vpn : null, knownProxyState ? knownProxyState.proxyOk : null);
 
   // 2. 设置弹窗内代理区标题旁边的状态徽章
   if (proxyBadge) {
@@ -5093,7 +5104,7 @@ async function saveSettings() {
     await loadStatus();
     toast(uiText('settingsSaved'));
     closeSettings();
-    void autoDetectProxyOnWebOpen(true);
+    void autoDetectProxyOnWebOpen();
   } catch (e) {
     toast(uiText('settingsFailed'), 'err');
   } finally {
@@ -5482,6 +5493,7 @@ function detectProxyOnSettingsOpen() {
 let proxyNetworkProbePromise = null;
 function runProxyNetworkProbe(mode, proxy, showError) {
   if (proxyNetworkProbePromise) return proxyNetworkProbePromise;
+  ++proxyGeneration;
   proxyNetworkProbePromise = (async () => {
   const button = document.getElementById('btnProxyProbe'), result = document.getElementById('proxyProbeResult');
   if (button) button.disabled = true;
@@ -5502,49 +5514,55 @@ function runProxyNetworkProbe(mode, proxy, showError) {
   })().finally(() => { proxyNetworkProbePromise = null; });
   return proxyNetworkProbePromise;
 }
-let autoProxyDetectionPromise = null;
-function autoDetectProxyOnWebOpen(force = false) {
-  if (autoProxyDetectionPromise) return autoProxyDetectionPromise;
-  if (!force && lastProxyCheck && Date.now() - lastProxyCheck.checkedAt < 60000) return Promise.resolve(lastProxyCheck);
-  autoProxyDetectionPromise = (async () => {
-    const headerBadge = document.getElementById('mainProxyBadge');
-    if (headerBadge) {
-      headerBadge.textContent = uiLang === 'en' ? 'Detecting proxy…' : '代理检测中…';
-      headerBadge.className = 'proxy-badge header-proxy-badge disconnected';
-      headerBadge.title = headerBadge.textContent;
-    }
-    let mode = 'system', proxy = '';
-    try {
-      const cfg = JSON.parse(await ancli('config --json', true));
-      mode = cfg.proxy_mode || 'system';
-      proxy = cfg.proxy_url || '';
-    } catch (_) { /* Fall back to the system network probe. */ }
-    try {
-      const args = 'container proxy-status --network=' + mode + (proxy ? ' --proxy-url=' + encodeURIComponent(proxy) : '');
-      const raw = await ancli(args, true);
-      const found = raw.match(/ANCLI_PROXY_URL=([^\s]*)/);
-      const vpn = raw.match(/ANCLI_VPN=(connected|not_detected|unknown)/);
-      const proxyUrl = found ? found[1] : '';
-      const vpnStatus = vpn ? vpn[1] : 'unknown';
-      lastProxyCheck = { proxyUrl, mode, vpn: vpnStatus, proxyOk: null, route: 'unknown', fullProbe: false, checkedAt: Date.now() };
-      updateMainProxyBadge(proxyUrl, mode, vpnStatus, null);
-      updateProxyIpBadges(proxyUrl, mode);
-      const initStatus = document.getElementById('initProxyAutoStatus');
-      if (initStatus && proxyUrl) initStatus.textContent = (uiLang === 'en' ? 'HTTP proxy detected; reachability will be tested when Proxy settings are opened: ' : '已识别 HTTP 代理，打开代理设置时会测试连通性：') + proxyUrl;
-      else if (initStatus && mode !== 'direct') initStatus.textContent = vpnStatus === 'connected'
-        ? (uiLang === 'en' ? 'No explicit HTTP proxy; system VPN is connected.' : '未发现显式 HTTP 代理；系统 VPN 已连接。')
-        : (uiLang === 'en' ? 'No explicit HTTP proxy detected; VPN or transparent routing may still be active.' : '未发现显式 HTTP 代理；系统 VPN 或透明代理仍可能生效。');
-      return lastProxyCheck;
-    } catch (e) {
-      const errorText = uiLang === 'en' ? 'Automatic proxy detection failed.' : '自动代理识别失败。';
-      updateMainProxyBadge('', mode, 'unknown', false);
-      const initStatus = document.getElementById('initProxyAutoStatus');
-      if (initStatus) initStatus.textContent = errorText;
-      return null;
-    }
-  })().finally(() => { autoProxyDetectionPromise = null; });
-  return autoProxyDetectionPromise;
+// Reuse the host status response. Only probe the explicit proxy in the background.
+let proxyGeneration = 0;
+function showProxySnapshot(cfg) {
+  const mode = cfg.proxy_mode || 'system';
+  const address = mode === 'direct' ? '' : (cfg.detected_proxy || '').replace(/^.*@/, '');
+  const generation = ++proxyGeneration;
+  const state = { mode, proxyUrl: address, vpn: 'unknown', proxyOk: null, fullProbe: false, checkedAt: Date.now() };
+  lastProxyCheck = state;
+  updateMainProxyBadge(address, mode, state.vpn, null);
+  updateProxyIpBadges(address, mode);
+  if (address) {
+    setTimeout(async () => {
+      if (generation !== proxyGeneration || lastProxyCheck !== state || document.hidden) return;
+      try {
+        const result = await execCmd('ANCLI_PROXY_ONLY=1; . /data/local/tmp/ancli/bin/ancli_env.sh 2>/dev/null || exit 1; ' +
+          'p="${https_proxy##*@}"; p="${p#*://}"; p="${p%/}"; ' +
+          'printf "mode=%s\\naddress=%s\\n" "$ANCLI_PROXY_MODE" "$p"; [ -n "$https_proxy" ] || exit 0; ' +
+          'curl -fsSI --connect-timeout 2 --max-time 3 --proxy "$https_proxy" https://github.com/ -o /dev/null 2>/dev/null');
+        if (generation !== proxyGeneration || lastProxyCheck !== state) return;
+        const match = result.stdout.match(/^address=([^\r\n]*)/m);
+        if (!match) return;
+        const modeMatch = result.stdout.match(/^mode=(system|manual|direct)\r?$/m);
+        if (modeMatch) state.mode = modeMatch[1];
+        state.proxyUrl = state.mode === 'direct' ? '' : match[1];
+        state.proxyOk = state.proxyUrl ? result.code === 0 : null;
+        updateMainProxyBadge(state.proxyUrl, state.mode, state.vpn, state.proxyOk);
+        updateProxyIpBadges(state.proxyUrl, state.mode);
+      } catch (_) { /* An unavailable bridge leaves the badge unverified. */ }
+    }, 0);
+  }
+  return state;
 }
+
+async function autoDetectProxyOnWebOpen() {
+  const generation = ++proxyGeneration;
+  try {
+    const result = await execCmd('ANCLI_PROXY_ONLY=1; . /data/local/tmp/ancli/bin/ancli_env.sh 2>/dev/null || exit 1; ' +
+      'p="${https_proxy##*@}"; p="${p#*://}"; printf "%s %s\\n" "$ANCLI_PROXY_MODE" "${p%/}"');
+    if (generation !== proxyGeneration || result.code !== 0) return;
+    const [proxy_mode, detected_proxy] = result.stdout.trim().split(/\s+/);
+    if (['system', 'manual', 'direct'].includes(proxy_mode)) showProxySnapshot({proxy_mode, detected_proxy});
+  } catch (_) { /* Regular status refresh remains available. */ }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) ++proxyGeneration;
+  else void autoDetectProxyOnWebOpen();
+});
+window.addEventListener('online', () => void autoDetectProxyOnWebOpen());
+
 function renderProxyProbeResult(raw, mode, exitCode) {
   const text = strip(raw || '');
   const get = pattern => (text.match(pattern) || [])[1] || 'unknown';
@@ -6189,14 +6207,9 @@ if (window.matchMedia) {
   wireAppLayoutToggle();
   const firstLoad = resolveAncli().then(() => Promise.allSettled([loadStatus(), loadApps()]));
 
-  // The absolute host entrypoint is already selected above; the resolver only
-  // verifies it and can replace it when a mounted module path is available.
-
   // 日志维护、任务恢复与官方版本查询延迟到首屏稳定后静默运行。
   void firstLoad.finally(() => {
-    // Probe the current environment proxy after the first status/catalog pass,
-    // then keep both the top bar and an uninstalled-container guide in sync.
-    setTimeout(() => { void autoDetectProxyOnWebOpen(); }, 1200);
+    if (!lastProxyCheck) void autoDetectProxyOnWebOpen();
     void checkPendingActivation();
     setTimeout(() => {
       void trimTaskLogs();
