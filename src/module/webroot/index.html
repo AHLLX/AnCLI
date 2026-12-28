@@ -8,19 +8,19 @@
 <style>
 /* ============================ 设计变量 ============================ */
 :root {
-  --bg: #f6f7f9;
-  --surface: #ffffff;
-  --surface-2: #f2f3f6;
-  --surface-3: #e9ebef;
+  --bg: #F7F7F7;
+  --surface: #FFFFFF;
+  --surface-2: #F0F0F0;
+  --surface-3: #E0E0E0;
   --border: #e4e6eb;
   --border-strong: #d3d7de;
-  --text: #14171c;
-  --muted: #666e7a;
-  --faint: #98a0ab;
-  --accent: #b45309;
-  --accent-ink: #ffffff;
-  --accent-soft: #fdf1e3;
-  --accent-line: #f0d3ae;
+  --text: #000000;
+  --muted: #00000099;
+  --faint: #00000066;
+  --accent: #3482FF;
+  --accent-ink: #FFFFFF;
+  --accent-soft: #EAF2FF;
+  --accent-line: var(--accent-soft);
   --ok: #15803d;
   --ok-soft: #e9f6ed;
   --danger: #b91c1c;
@@ -28,27 +28,30 @@
   --info: #6d28d9;
   --info-soft: #f2ecfd;
   --warn: #a16207;
-  --console-bg: #fbfbfc;
+  --console-bg: var(--bg);
   --console-text: #2b3138;
-  --shadow-sm: 0 1px 2px rgba(16, 24, 40, .05);
+  --shadow-sm: none;
   --shadow: 0 12px 28px -18px rgba(16, 24, 40, .35);
-  --r-xs: 8px; --r-sm: 10px; --r-md: 12px; --r: 14px; --r-lg: 18px; --r-pill: 999px;
+  --r-xs: 8px; --r-sm: 10px; --r-md: 12px; --r: 16px; --r-lg: 16px; --r-pill: 999px;
   --gap: 12px;
+  --accent-label: #3482FF;
+  --group-title: #8C93B0;
+  --secondary-text: #303030;
 }
 :root[data-theme="dark"] {
-  --bg: #0e1013;
-  --surface: #16191e;
-  --surface-2: #1c2027;
-  --surface-3: #232830;
+  --bg: #000000;
+  --surface: #242424;
+  --surface-2: #434343;
+  --surface-3: #393939;
   --border: #262b33;
   --border-strong: #333a45;
-  --text: #e8eaee;
-  --muted: #9aa2ae;
-  --faint: #8e96a4;
-  --accent: #f0a45e;
-  --accent-ink: #241704;
-  --accent-soft: #2a2015;
-  --accent-line: #4a3a24;
+  --text: #FFFFFFE6;
+  --muted: #FFFFFF80;
+  --faint: #FFFFFF66;
+  --accent: #277AF7;
+  --accent-ink: #FFFFFF;
+  --accent-soft: #2B3B54;
+  --accent-line: var(--accent-soft);
   --ok: #4fbf7a;
   --ok-soft: #14251b;
   --danger: #f2796f;
@@ -56,10 +59,13 @@
   --info: #b193fb;
   --info-soft: #1e1a2c;
   --warn: #e0aa4e;
-  --console-bg: #101317;
+  --console-bg: var(--bg);
   --console-text: #cfd5dd;
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .4);
+  --shadow-sm: none;
   --shadow: 0 14px 30px -20px rgba(0, 0, 0, .8);
+  --accent-label: #99C7F1;
+  --group-title: #787E96;
+  --secondary-text: #D9D9D9;
 }
 * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
@@ -121,7 +127,7 @@ button, select { touch-action: manipulation; -webkit-tap-highlight-color: transp
 .wrap {
   max-width: 720px; margin: 0 auto;
   padding: 14px 16px calc(28px + env(safe-area-inset-bottom));
-  display: grid; gap: var(--gap);
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap);
 }
 /* Grid/flex children must be allowed to shrink, otherwise a long unbreakable
    token (a log line, a base URL) widens the page and the layout scrolls sideways. */
@@ -209,8 +215,11 @@ button, select { touch-action: manipulation; -webkit-tap-highlight-color: transp
 
 /* ============================ 工具列表 ============================ */
 .list { display: grid; gap: 10px; }
-.list.apps-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.list.apps-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 .list.apps-grid .app { min-width: 0; }
+.list.apps-grid .app { min-height: 144px; row-gap: 8px; }
+.app-more[open] { z-index: 5; }
+.list .app:has(.app-more[open]) { overflow: visible; z-index: 4; }
 .app-layout-toggle { display: inline-flex; gap: 3px; padding: 2px; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--surface-2); }
 .app-layout-toggle .btn { min-height: 26px; padding: 3px 8px; border: 0; border-radius: var(--r-pill); color: var(--muted); }
 .app-layout-toggle .btn.active { color: var(--accent); background: var(--accent-soft); font-weight: 650; }
@@ -222,11 +231,13 @@ button, select { touch-action: manipulation; -webkit-tap-highlight-color: transp
   .list.apps-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .list.apps-grid .app { grid-template-columns: 32px minmax(0, 1fr); padding: 10px; gap: 8px; }
   .list.apps-grid .app-icon { width: 32px; height: 32px; }
-  .list.apps-grid .app-main { padding-right: 22px; }
-  .list.apps-grid .app-title .name { font-size: 12.5px; }
-  .list.apps-grid .desc, .list.apps-grid .detail { font-size: 10.5px; }
-  .list.apps-grid .app-actions { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr; gap: 5px; margin-top: 6px; }
-  .list.apps-grid .app-actions .btn { width: 100%; padding: 7px 5px; }
+  .list.apps-grid .app-main, .list.apps-grid .app-title { display: contents; }
+  .list.apps-grid .app-title .chip { grid-column: 1 / -1; justify-self: start; }
+  .list.apps-grid .app-title .name { font-size: 12.5px; align-self: center; overflow-wrap: anywhere; }
+  .list.apps-grid .app:has(.app-more) .name { padding-right: 22px; }
+  .list.apps-grid .desc, .list.apps-grid .detail { display: none; }
+  .list.apps-grid .app-actions { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; margin-top: 0; }
+  .list.apps-grid .app-actions > .btn { width: 100%; padding: 7px 5px; }
   .list:not(.apps-grid) .app { grid-template-columns: 32px minmax(0, 1fr); }
 }
 .app {
@@ -243,12 +254,27 @@ button, select { touch-action: manipulation; -webkit-tap-highlight-color: transp
 .app-more[open] > summary { color: var(--accent); background: var(--accent-soft); }
 .app-more-menu { position: absolute; top: 34px; right: 0; min-width: 118px; padding: 4px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface); box-shadow: var(--shadow); }
 .app-more-menu .btn { width: 100%; justify-content: flex-start; text-align: left; }
-.apps-grid .app { grid-template-columns: 44px minmax(0, 1fr); }
+.apps-grid .app { grid-template-columns: 34px minmax(0, 1fr); }
 .apps-grid .app-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; margin-top: 10px; }
-.apps-grid .app-actions .btn { flex: 1 1 110px; min-width: 0; }
+.apps-grid .app-actions > .btn { flex: 1 1 110px; min-width: 0; }
 .apps-grid .app-main { padding-right: 28px; }
-.app[data-state="update"] { border-color: var(--accent-line); box-shadow: var(--shadow); }
-.app[data-state="update"]::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--accent); }
+.apps-grid .app .desc, .apps-grid .app .detail { display: none; }
+.apps-grid .app-actions { margin-top: 0; align-self: end; }
+@media (orientation: landscape) and (min-width: 960px) {
+  body .wrap, body .topbar { max-width: 1180px; }
+  .list.apps-grid .app {
+    grid-template-columns: 34px minmax(0, 1fr) auto;
+    min-height: 84px;
+    align-items: center;
+    align-content: center;
+    padding: 10px 12px;
+  }
+  .apps-grid .app-main { padding-right: 0; }
+  .apps-grid .app-title { gap: 4px 7px; }
+  .apps-grid .app-actions { grid-column: 3; margin-right: 32px; align-self: center; }
+  .apps-grid .app-actions > .btn { flex: none; min-width: 84px; }
+  .apps-grid .app-more { top: 11px; right: 6px; }
+}
 .app-icon {
   width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center;
   position: relative; overflow: hidden;
@@ -290,9 +316,6 @@ button, select { touch-action: manipulation; -webkit-tap-highlight-color: transp
 .detail { color: var(--faint); font-size: 11.5px; margin-top: 2px; }
 .detail b { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
 .app-actions { display: flex; gap: 6px; flex-wrap: wrap; grid-column: 2; margin-top: 10px; }
-.app-task { grid-column: 2; }
-.action-tasks { display: contents; }
-.action-tasks > [data-task-slot] { grid-column: 1 / -1; flex: 1 0 100%; }
 .action-tasks > [data-task-slot]:empty, .settings-task:empty, .app-task:empty { display: none; }
 .task-feedback {
   position: relative; overflow: hidden;
@@ -327,10 +350,6 @@ button, select { touch-action: manipulation; -webkit-tap-highlight-color: transp
   width: 30px; height: 30px; border-radius: var(--r-sm); color: var(--muted);
 }
 .task-feedback-dismiss:hover { color: var(--danger); background: var(--danger-soft); }
-.app-log-wrap { grid-column: 2; margin-top: 2px; }
-.app-log-toggle { font-size: 11px; color: var(--muted); border: 0; background: transparent; padding: 2px 0; cursor: pointer; }
-.app-log-toggle:hover { color: var(--accent); }
-.app-log { max-height: 150px; overflow: auto; margin-top: 5px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--console-bg); color: var(--console-text); font: 11px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .app-log:empty { display: none; }
 
 .chip {
@@ -994,15 +1013,12 @@ button, select { touch-action: manipulation; -webkit-tap-highlight-color: transp
   .app-title .name { font-size: 14px; }
   .desc { font-size: 11.5px; overflow-wrap: anywhere; }
   .app-actions { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
-  .app-task { grid-column: 1 / -1; }
   .task-feedback { padding: 7px 8px 7px 11px; gap: 6px 8px; }
   .task-feedback-actions .btn { min-height: 34px; }
   .task-feedback-dismiss { width: 34px; height: 34px; }
   .log-sources { gap: 6px; padding: 7px 8px 6px; }
   .log-sources .btn.log-close-all { padding: 5px 8px; }
   .app-actions .btn { min-width: 0; width: 100%; padding: 8px 6px; white-space: normal; line-height: 1.3; }
-  .app-log-wrap { grid-column: 1 / -1; display: flex; flex-direction: column; }
-  .app-log-toggle { align-self: flex-end; padding: 5px 3px 2px; min-height: 36px; display: inline-flex; align-items: center; }
   .console-head { flex-wrap: wrap; padding: 8px 9px 8px 11px; }
   .console-head .spacer { display: none; }
   .console-head .icon-btn:first-of-type { margin-left: auto; }
@@ -1052,6 +1068,104 @@ body.ime-open .settings-viewport { min-height: 0; }
   .spin { animation: none !important; border-color: var(--accent) !important; }
   .settings-update-indicator, .settings-update-arrow { animation: none !important; }
 }
+
+/* Miuix surface, grouped preferences and compact tool actions. */
+:root {
+  --main-size: 17px;
+  --summary-size: 14px;
+  --caption-size: 12px;
+  --title-size: 24px;
+}
+.topbar, .card, .app, .app[data-state="update"], .dialog, .setting-item,
+.stat + .stat, .seg, .app-layout-toggle, .chip, .app-icon, .console {
+  border: 0;
+  box-shadow: none;
+}
+.topbar, body.ime-open .topbar {
+  background: var(--bg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  top: 0;
+  margin-top: 0;
+  border-radius: 0;
+}
+.brand b { font-size: var(--main-size); font-weight: 500; }
+.wrap { padding-inline: 12px; gap: 12px; }
+.seg, .app-layout-toggle { background: var(--surface-3); padding: 3px; }
+.seg button.active, .app-layout-toggle .btn.active {
+  background: var(--surface);
+  color: var(--accent-label);
+}
+.stat .k, .brand small, .sec-head .meta { font-size: var(--caption-size); color: var(--muted); }
+.stat .v { font-size: var(--main-size); font-weight: 500; }
+.sec-head { align-items: center; margin: 2px 0 0; padding-inline: 16px; }
+.sec-head h2 { color: var(--group-title); font-size: var(--summary-size); font-weight: 700; }
+.btn:not(.primary):not(.danger):not(.ghost):not(.active), .app-actions > .btn.primary {
+  background: var(--surface-2);
+  color: var(--secondary-text);
+  border: 0;
+  box-shadow: none;
+}
+.btn, .btn.xs { border-radius: var(--r-pill); }
+.btn:active, .seg button:active { transform: scale(.97); }
+.app[data-state="idle"] .app-icon { box-shadow: none; }
+.app .chip { font-size: var(--caption-size); padding: 3px 7px; }
+.app .chip.update, .app[data-state="update"] .app-actions > .btn.primary {
+  background: var(--accent-soft);
+  color: var(--accent-label);
+}
+.app-title .name { font-size: var(--main-size); font-weight: 500; }
+.app-more > summary { width: 40px; height: 40px; }
+.app-more { top: 4px; right: 2px; }
+.app-more-menu { top: 40px; border: 0; border-radius: var(--r); padding: 6px; }
+.app-more-menu .btn { background: var(--surface); min-height: 40px; }
+.app-actions > .btn { min-height: 36px; font-size: var(--summary-size); }
+@media (max-width: 619px) {
+  .brand b { font-size: var(--title-size); }
+  .list.apps-grid .app { padding: 10px; }
+  .list.apps-grid .app:has(.app-more) .name { padding-right: 26px; }
+  .list.apps-grid .app-actions > .btn { font-size: var(--caption-size); }
+  .sec-head { padding-inline: 4px; gap: 4px; }
+}
+@media (min-width: 960px) and (orientation: landscape) {
+  .apps-grid .app-more { top: 50%; transform: translateY(-50%); right: 4px; }
+  .apps-grid .app-actions { margin-right: 36px; }
+  .apps-grid .app-title .name { flex-basis: 100%; }
+}
+/* Task feedback stays outside the card grid. */
+.sec-head .meta { flex: 1; text-align: center; }
+#taskPanel {
+  position: fixed; inset: auto 12px calc(12px + env(safe-area-inset-bottom)) auto;
+  z-index: 25;
+}
+#taskBell {
+  display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 10px;
+  border: 0; border-radius: var(--r-pill); background: var(--accent); color: var(--accent-ink);
+}
+#taskPanel {
+  box-shadow: var(--shadow); margin: 0; width: min(460px, 100vw - 32px); max-height: 65vh; overflow: auto;
+  background: var(--surface); color: var(--text); border: 0; border-radius: var(--r); padding: 12px;
+}
+#taskPanel header { display: flex; align-items: center; justify-content: space-between; padding-inline: 8px; }
+#taskNotices { display: grid; gap: 8px; }
+#taskNotices .task-feedback { background: var(--surface-2); border: 0; box-shadow: none; }
+#taskNotices .task-feedback-status { white-space: normal; overflow-wrap: anywhere; }
+.app .app-download-progress { position: absolute; inset: auto 12px 3px; }
+.app .app-download-track { height: 3px; }
+.app .app-download-meta { position: absolute; bottom: 2px; right: 0; background: var(--surface); border-radius: var(--r-sm); padding-inline: 4px; }
+.app .app-download-meta span { display: none; }
+.app-task { position: absolute; left: 0; top: 0; }
+.task-dot {
+  display: grid; place-items: center; width: 32px; height: 32px;
+  color: var(--accent); background: transparent; border: 0; cursor: pointer;
+}
+.task-dot::after {
+  content: ""; width: 10px; height: 10px; border-radius: 50%;
+  background: currentColor; outline: 2px solid var(--surface);
+}
+.task-dot[data-state="done"] { color: var(--ok); }
+.task-dot[data-state="unknown"] { color: var(--warn); }
+.task-dot[data-state="failed"] { color: var(--danger); }
 </style>
 </head>
 <body>
@@ -1106,17 +1220,21 @@ body.ime-open .settings-viewport { min-height: 0; }
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0 5 5L21 21H3l1.3-9.7a4 4 0 0 0 5-5z"/></svg>
       <span class="i18n-label">修复环境</span>
     </button>
-    <div class="action-tasks">
-      <div data-task-slot="check"></div>
-      <div data-task-slot="repair"></div>
-      <div data-task-slot="reset"></div>
-      <div data-task-slot="module-uninstall"></div>
-    </div>
   </section>
 
   <div class="sec-head">
     <h2 data-i18n="tools">工具</h2>
     <span class="meta" id="checkInfo" data-i18n="notChecked">尚未检查</span>
+  <aside id="taskInbox" hidden>
+    <button type="button" id="taskBell" aria-expanded="false" aria-controls="taskPanel">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3zm5 10q2 2 4 0"/></svg>
+      <span id="taskCount"></span>
+    </button>
+    <div id="taskPanel" hidden>
+      <header><strong id="taskHeading"></strong><button class="icon-btn"  id="taskHide" type="button">×</button></header>
+      <div id="taskNotices"></div>
+    </div>
+  </aside>
     <div class="app-layout-toggle" role="group" aria-label="应用卡片布局">
       <button type="button" class="btn xs active" id="btnAppsGrid" aria-pressed="true" title="双列">▦</button>
       <button type="button" class="btn xs" id="btnAppsList" aria-pressed="false" title="单行">☰</button>
@@ -1127,6 +1245,7 @@ body.ime-open .settings-viewport { min-height: 0; }
   </div>
 
   <div id="pendingActivationNotice" class="note" role="status" hidden style="margin:8px 0; color:var(--warn);" data-i18n="pendingActivation">模块更新尚未激活；请重启手机后重新打开 WebUI。</div>
+
 
   <section class="card console" id="taskConsole" aria-label="终端日志" tabindex="-1">
     <div class="log-sources" id="logSources" hidden>
@@ -1875,7 +1994,6 @@ let logFollow = true;
 let activeTaskId = 'session';
 const taskTabs = new Map();
 // 2026-11-13: Keep card-level task logs open across task refreshes and page reloads.
-const expandedAppLogs = new Set();
 const logEl = () => document.getElementById('log');
 
 function updateLogCount() {
@@ -1938,13 +2056,6 @@ function appendTaskOutput(task, text, kind) {
   if (marker) task.downloadProgress = { received: Number(marker[1]), total: Number(marker[2]), percent: Number(marker[3]) };
   if (task.scope && (marker || progress)) renderApps(currentApps);
   if (task.id === activeTaskId) appendLogRows(formatTaskLogLines(task, lines), kind);
-  if (task.scope) {
-    const pane = document.getElementById('app-log-' + task.scope);
-    if (pane && !pane.hidden) {
-      pane.textContent = formatTaskLogLines(task, task.output).join('\n');
-      pane.scrollTop = pane.scrollHeight;
-    }
-  }
 }
 
 function visibleTaskOutput(task, text) {
@@ -2039,6 +2150,19 @@ function taskFeedbackTarget(task) {
   return target ? { slot: target[0], label: target[1] } : null;
 }
 
+function setTaskPanel(open) {
+  document.getElementById('taskPanel').hidden = !open;
+  document.getElementById('taskBell').setAttribute('aria-expanded', String(open));
+}
+document.getElementById('taskBell').onclick = () => setTaskPanel(document.getElementById('taskPanel').hidden);
+document.getElementById('taskHide').onclick = () => setTaskPanel(false);
+document.addEventListener('click', event => {
+  if (!event.target.closest('#taskInbox') && !document.getElementById('taskPanel').hidden) setTaskPanel(false);
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') setTaskPanel(false);
+});
+
 function renderTaskFeedback() {
   const latest = new Map();
   for (const task of taskTabs.values()) {
@@ -2051,6 +2175,24 @@ function renderTaskFeedback() {
       latest.set(target.slot, { task, label: target.label });
     }
   }
+  const inbox = document.getElementById('taskInbox');
+  const notices = document.getElementById('taskNotices');
+  const entries = [...latest.entries()].sort(([, a], [, b]) =>
+    Number(taskUnresolved(b.task)) - Number(taskUnresolved(a.task)) || String(b.task.id).localeCompare(String(a.task.id)));
+  const title = uiLang === 'en' ? 'Task notifications' : '任务通知';
+  document.getElementById('taskHeading').textContent = title;
+  document.getElementById('taskHide').ariaLabel = uiLang === 'en' ? 'Close' : '关闭';
+  document.getElementById('taskCount').textContent = String(entries.length);
+  document.getElementById('taskBell').ariaLabel = title + ' ' + entries.length;
+  inbox.hidden = !entries.length;
+  if (!entries.length) setTaskPanel(false);
+  const slots = new Map(Array.from(notices.children, node => [node.dataset.taskSlot, node]));
+  for (const [key, node] of slots) if (!latest.has(key)) node.remove();
+  entries.forEach(([key], index) => {
+    const node = slots.get(key) || document.createElement('div');
+    node.dataset.taskSlot = key;
+    if (notices.children[index] !== node) notices.insertBefore(node, notices.children[index] || null);
+  });
   for (const slot of document.querySelectorAll('[data-task-slot]')) {
     const entry = latest.get(slot.dataset.taskSlot);
     const source = entry ? taskSourceInfo(entry.task) : null;
@@ -2061,6 +2203,13 @@ function renderTaskFeedback() {
     const { task, label } = entry;
     const status = task.interrupted ? uiText('taskInterrupted') : uiText(TASK_STATUS_LABEL[task.status]);
     const timeStr = formatTaskShortTime(task);
+    const summary = (source.kind === 'app' ? source.label + ' · ' : '') + uiText(label) + ' · ' + status;
+    if (slot.classList.contains('app-task')) {
+      slot.innerHTML = '<button class="task-dot" type="button" data-state="' + esc(task.status) +
+        '" data-task-log="' + esc(task.id) + '" aria-label="' + esc(summary + ' · ' + uiText('historyView')) +
+        '" title="' + esc(summary) + '"></button>';
+      continue;
+    }
     const stop = task.cancellable && taskUnresolved(task) ? '<button type="button" class="btn xs danger" data-task-stop="' + esc(task.id) + '">' + (uiLang === 'en' ? 'Force stop' : '强制停止') + '</button>' : '';
     const refresh = task.status === 'unknown'
       ? '<button type="button" class="btn xs" data-task-refresh>' + esc(uiText('taskRefresh')) + '</button>'
@@ -2073,7 +2222,7 @@ function renderTaskFeedback() {
       sourceIconMarkup(source) +
       '<div class="task-feedback-text">' +
       '<span class="task-feedback-status" role="status"><span class="dot" aria-hidden="true"></span>' +
-      esc(uiText(label) + ' · ' + status) + '</span>' +
+      esc(summary) + '</span>' +
       (timeStr ? '<span class="task-feedback-time">' + esc(timeStr) + '</span>' : '') +
       '</div></div>' +
       '<span class="task-feedback-actions">' + stop + refresh +
@@ -2232,47 +2381,6 @@ function renderTaskTabs() {
   if (stopButton) { stopButton.hidden = !(active && active.cancellable && taskUnresolved(active)); stopButton.textContent = uiLang === 'en' ? 'Force stop' : '强制停止'; }
 }
 
-function revealAppLog(id) {
-  const pane = document.getElementById('app-log-' + id);
-  const button = Array.from(document.querySelectorAll('#apps [data-log-id]'))
-    .find(el => el.dataset.logId === id);
-  if (!pane || !button) return;
-  const tasks = Array.from(taskTabs.values()).filter(task => task.scope === id);
-  const task = tasks[tasks.length - 1];
-  if (!task) {
-    expandedAppLogs.delete(id);
-    pane.hidden = true;
-    pane.textContent = '';
-    button.setAttribute('aria-expanded', 'false');
-    button.textContent = logToggleText(false);
-    return;
-  }
-  pane.hidden = false;
-  button.setAttribute('aria-expanded', 'true');
-  button.textContent = logToggleText(true);
-  const cached = task.output || [];
-  if (cached.length) {
-    pane.textContent = formatTaskLogLines(task, cached).join('\n');
-    pane.scrollTop = pane.scrollHeight;
-    return;
-  }
-  // Restored tasks do not keep their output in memory. Read the persisted file
-  // when the card is reopened so page reloads do not show an empty pane.
-  pane.textContent = uiText('logHistoryLoading');
-  void execCmd('cat ' + shQuote(task.logFile) + ' 2>/dev/null').then(r => {
-    if (!pane.hidden) {
-      const text = strip(r.stdout || '').trim();
-      if (text) {
-        const lines = text.split(/\r?\n/).filter(Boolean);
-        pane.textContent = formatTaskLogLines(task, lines).join('\n');
-        pane.scrollTop = pane.scrollHeight;
-      } else {
-        pane.textContent = taskUnresolved(task) ? '' : uiText('historyEmpty');
-      }
-    }
-  }).catch(() => { pane.textContent = uiText('historyEmpty'); });
-}
-
 async function archiveAndCloseTask(task) {
   if (!task.logFile || task.closing || taskUnresolved(task)) return false;
   task.closing = true;
@@ -2282,9 +2390,6 @@ async function archiveAndCloseTask(task) {
       shQuote(task.logFile) + ' && rm -f ' + files.filter(Boolean).map(shQuote).join(' '), Infinity, false);
     if (result.code !== 0) return false;
     taskTabs.delete(task.id);
-    if (task.scope && !Array.from(taskTabs.values()).some(item => item.scope === task.scope)) {
-      expandedAppLogs.delete(task.scope);
-    }
     return true;
   } catch (e) {
     return false;
@@ -2609,7 +2714,6 @@ async function runBackground(cmd, preface, options = {}) {
   taskTabs.set(task.id, task);
   if (!task.quiet) {
     if (task.scope) {
-      expandedAppLogs.add(task.scope);
       renderApps(currentApps);
     }
     activeTaskId = task.id;
@@ -2793,7 +2897,10 @@ async function restoreTasks({ showHistory = true } = {}) {
     const status = taskResultStatus(result);
     const known = taskTabs.get(entry.id);
     if (known) {
-      if (known.status === 'unknown' && status !== 'unknown') {
+      // The page may have timed out or missed a bridge response while the
+      // detached shell continued. Always reconcile an on-disk final exit code
+      // during refresh, including tasks that were still marked running.
+      if (status !== 'unknown' || known.status === 'unknown') {
         known.status = status;
         known.interrupted = result === 'rebooted';
       }
@@ -2803,7 +2910,6 @@ async function restoreTasks({ showHistory = true } = {}) {
     task.interrupted = result === 'rebooted';
     if (taskUnresolved(task)) taskTabs.set(task.id, task);
     else completed.push(task);
-    if (task.scope && taskUnresolved(task)) expandedAppLogs.add(task.scope);
   }
   if (showHistory) {
     completed.sort((a, b) => b.id.localeCompare(a.id));
@@ -3330,7 +3436,6 @@ const UI_TEXT = {
 };
 let uiLang = 'zh';
 function uiText(key) { return (UI_TEXT[uiLang] && UI_TEXT[uiLang][key]) || UI_TEXT.zh[key] || key; }
-function logToggleText(open) { return open ? (uiLang === 'en' ? 'Collapse log' : '收起日志') : (uiLang === 'en' ? 'Expand log' : '展开日志'); }
 function applyLanguage(lang) {
   uiLang = lang === 'en' ? 'en' : 'zh';
   document.documentElement.lang = uiLang === 'en' ? 'en' : 'zh-CN';
@@ -3752,6 +3857,7 @@ function wireContainerInitCard() {
 function formatCount(count) { return uiLang === 'en' ? String(count) : count + ' 个'; }
 
 function renderApps(apps) {
+  apps = [...apps].sort((a, b) => Number(Boolean(b.installed)) - Number(Boolean(a.installed)) || String(a.name || a.id).localeCompare(String(b.name || b.id), undefined, { sensitivity: 'base' }));
   const wrap = document.getElementById('apps');
   applyAppLayout(wrap);
   const isDeferred = latestStatus && latestStatus.rootfs_ready === false;
@@ -3792,6 +3898,7 @@ function renderApps(apps) {
     return;
   }
   wrap.innerHTML = apps.map(a => {
+    const compact = wrap.classList.contains('apps-grid');
     const activeDownload = Array.from(taskTabs.values()).find(task => task.scope === a.id && taskUnresolved(task) && task.downloadProgress);
     const download = activeDownload && activeDownload.downloadProgress;
     const progressHtml = download ? '<div class="app-download-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + esc(String(download.percent)) + '"><div class="app-download-track"><div class="app-download-fill" style="width:' + esc(String(download.percent)) + '%"></div></div><div class="app-download-meta"><span>' + esc(formatBytes(download.received) + (download.total ? ' / ' + formatBytes(download.total) : '')) + '</span><b>' + esc(String(download.percent)) + '%</b></div></div>' : '';
@@ -3840,46 +3947,46 @@ function renderApps(apps) {
                 esc(integrityIssue
                   ? (uiLang === 'en' ? 'Repair incomplete installation: ' : '修复未完成的安装：') + (a.update_cmd || ('ancli update ' + a.id))
                   : (uiLang === 'en' ? 'Check the official version: ' : '检查官方版本：') + (a.update_cmd || ('ancli update ' + a.id))) + '">' + esc(updateLabel) + '</button>');
-      if (hasEnv) btns.push('<button class="btn xs" data-act="config">' + esc(uiText('config')) + '</button>');
+      if (!compact && hasEnv) btns.push('<button class="btn xs" data-act="config">' + esc(uiText('config')) + '</button>');
+      const webActions = [];
       if (a.id === 'dsh' && a.launch && a.launch.mode === 'web') {
         if (dshBackendState === 'running') {
-          btns.push('<button class="btn xs primary" data-act="dsh-open">' + esc(uiText('openWeb')) + '</button>');
-          btns.push('<button class="btn xs" data-act="dsh-stop">' + (uiLang === 'en' ? 'Stop backend' : '停止后端') + '</button>');
+          webActions.push('<button class="btn xs primary" data-act="dsh-open">' + esc(uiText('openWeb')) + '</button>');
+          webActions.push('<button class="btn xs" data-act="dsh-stop">' + (uiLang === 'en' ? 'Stop backend' : '停止后端') + '</button>');
         } else if (dshBackendState === 'occupied') {
-          btns.push('<button class="btn xs" disabled>' + esc(uiText('dshOccupied')) + '</button>');
+          webActions.push('<button class="btn xs" disabled>' + esc(uiText('dshOccupied')) + '</button>');
         } else if (dshBackendState === 'unresponsive') {
-          btns.push('<button class="btn xs primary" data-act="dsh-restart">' + (uiLang === 'en' ? 'Restart backend' : '重启后端') + '</button>');
-          btns.push('<button class="btn xs" data-act="dsh-stop">' + (uiLang === 'en' ? 'Stop backend' : '停止后端') + '</button>');
+          webActions.push('<button class="btn xs primary" data-act="dsh-restart">' + (uiLang === 'en' ? 'Restart backend' : '重启后端') + '</button>');
+          webActions.push('<button class="btn xs" data-act="dsh-stop">' + (uiLang === 'en' ? 'Stop backend' : '停止后端') + '</button>');
         } else if (dshBackendState === 'starting' || dshBackendState === 'stopping') {
           const progressText = dshBackendState === 'starting'
             ? (uiLang === 'en' ? 'Starting…' : '正在启动…')
             : (uiLang === 'en' ? 'Stopping…' : '正在停止…');
-          btns.push('<button class="btn xs" disabled><span class="stop-loading"><span class="stop-spinner" aria-hidden="true"></span>' + esc(progressText) + '</span></button>');
+          webActions.push('<button class="btn xs" disabled><span class="stop-loading"><span class="stop-spinner" aria-hidden="true"></span>' + esc(progressText) + '</span></button>');
         } else {
-          btns.push('<button class="btn xs primary" data-act="dsh-start">' + (uiLang === 'en' ? 'Start backend' : '启动后端') + '</button>');
+          webActions.push('<button class="btn xs primary" data-act="dsh-start">' + (uiLang === 'en' ? 'Start backend' : '启动后端') + '</button>');
         }
       } else if (a.launch && a.launch.mode === 'web' && a.launch.command) {
-        btns.push('<button class="btn xs primary" data-act="launch">' + esc(uiText('openWeb')) + '</button>');
-      } else if (a.executable) {
+        webActions.push('<button class="btn xs primary" data-act="launch">' + esc(uiText('openWeb')) + '</button>');
+      } else if (a.executable && !compact) {
         btns.push('<button class="btn xs" data-act="copy-command" title="' + (uiLang === 'en' ? 'Copy and run in an su terminal' : '复制后在 Termius 的 su 终端中执行') + '">' + esc(uiText('copyCommand')) + '</button>');
       }
-      btns.push('<details class="app-more"><summary aria-label="' + esc(uiLang === 'en' ? 'More actions' : '更多操作') + '" title="' + esc(uiLang === 'en' ? 'More actions' : '更多操作') + '">⋮</summary><div class="app-more-menu"><button class="btn xs danger" data-act="uninstall">' + esc(uiText('uninstall')) + '</button></div></details>');
+      if (!compact) btns.push(...webActions);
+      btns.push('<details class="app-more"><summary aria-label="' + esc(uiLang === 'en' ? 'More actions' : '更多操作') + '" title="' + esc(uiLang === 'en' ? 'More actions' : '更多操作') + '">⋮</summary><div class="app-more-menu">' + (compact ? webActions.join('') : '') + '<button class="btn xs danger" data-act="uninstall">' + esc(uiText('uninstall')) + '</button></div></details>');
     }
 
     return '<div class="app" data-state="' + state + '" data-id="' + esc(a.id) + '">' +
              appIconMarkup(a) +
              '<div class="app-main">' +
                '<div class="app-title"><span class="name">' + esc(a.name) + '</span>' + chips.join('') + '</div>' +
-               (a.description ? '<div class="desc">' + esc(a.description) + '</div>' : '') +
-               (details.length ? '<div class="detail">' + details.join('<br>') + '</div>' : '') +
+               (!compact && a.description ? '<div class="desc">' + esc(a.description) + '</div>' : '') +
+               (!compact && details.length ? '<div class="detail">' + details.join('<br>') + '</div>' : '') +
              '</div>' +
              '<div class="app-actions">' + btns.join('') + '</div>' +
              progressHtml +
              '<div class="app-task" data-task-slot="app:' + esc(a.id) + '"></div>' +
-             ((Array.from(taskTabs.values()).some(task => task.scope === a.id)) ? '<div class="app-log-wrap"><button class="app-log-toggle" data-act="toggle-log" aria-expanded="false" data-log-id="' + esc(a.id) + '">' + esc(logToggleText(false)) + '</button><pre class="app-log" id="app-log-' + esc(a.id) + '" hidden></pre></div>' : '') +
            '</div>';
   }).join('');
-  for (const id of expandedAppLogs) revealAppLog(id);
   renderTaskFeedback();
   // Re-rendering the cards while a task starts must preserve per-app or global locks.
   updateBusyUI();
@@ -3901,35 +4008,9 @@ function wireAppLayoutToggle() {
   [['btnAppsGrid', 'grid'], ['btnAppsList', 'list']].forEach(([id, mode]) => {
     const btn = document.getElementById(id);
     if (!btn) return;
-    btn.onclick = () => { try { localStorage.setItem('ancli_app_layout', mode); } catch (e) {} applyAppLayout(wrap); };
+    btn.onclick = () => { try { localStorage.setItem('ancli_app_layout', mode); } catch (e) {} renderApps(currentApps); };
   });
   applyAppLayout(wrap);
-}
-
-async function toggleAppLog(id, button) {
-  const pane = document.getElementById('app-log-' + id);
-  if (!pane) return;
-  const open = !pane.hidden;
-  pane.hidden = open;
-  if (open) expandedAppLogs.delete(id);
-  else expandedAppLogs.add(id);
-  button.setAttribute('aria-expanded', String(!open));
-  button.textContent = logToggleText(!open);
-  if (open) return;
-  const tasks = Array.from(taskTabs.values()).filter(task => task.scope === id);
-  const task = tasks[tasks.length - 1];
-  if (!task) { pane.textContent = uiText('historyEmpty'); return; }
-  try {
-    const r = await execCmd('cat ' + shQuote(task.logFile) + ' 2>/dev/null');
-    const text = strip(r.stdout || '').trim();
-    if (text) {
-      const lines = text.split(/\r?\n/).filter(Boolean);
-      pane.textContent = formatTaskLogLines(task, lines).join('\n');
-    } else {
-      pane.textContent = taskUnresolved(task) ? '' : uiText('historyEmpty');
-    }
-    pane.scrollTop = pane.scrollHeight;
-  } catch (e) { pane.textContent = String(e); }
 }
 
 async function doInstall(id) {
@@ -5121,7 +5202,6 @@ async function performReset() {
       for (const [id, task] of taskTabs) {
         if (id !== resetTask.id && !taskUnresolved(task)) taskTabs.delete(id);
       }
-      expandedAppLogs.clear();
       activeTaskId = resetTask.id;
       renderTaskTabs();
     }
@@ -5153,7 +5233,6 @@ document.getElementById('apps').addEventListener('click', e => {
     toast(uiLang === 'en' ? 'Please initialize the Ubuntu container first' : '请先完成 Ubuntu 容器初始化', 'err');
     return;
   }
-  if (act === 'toggle-log') { toggleAppLog(id, btn); return; }
   if (busy > 0) {
     toast(uiLang === 'en' ? 'Wait for the current task to finish; its log is still available.' : '当前任务仍在运行，可先展开日志查看进度。', 'err');
     return;
@@ -5243,6 +5322,7 @@ document.addEventListener('click', event => {
   const button = event.target.closest('[data-task-log]');
   if (!button) return;
   if (document.getElementById('setOverlay').classList.contains('show')) closeSettings();
+  setTaskPanel(false);
   void selectTask(button.dataset.taskLog);
   const consoleSection = document.getElementById('taskConsole');
   consoleSection.focus({ preventScroll: true });

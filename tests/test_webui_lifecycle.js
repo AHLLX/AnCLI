@@ -296,3 +296,27 @@ test('generic DSH launch serializes double clicks and restart follows a new sess
   assert.equal(opens, 1);
   assert.equal(vm.runInContext('dshBackendState', ctx), 'stopped');
 });
+
+test('check launches with completed history and renders real terminal tabs', async () => {
+  const old = { id: '1798496175779_55116', command: 'ancli check', logFile: '/data/local/tmp/ancli/.webui_1798496175779_55116.log' };
+  let launches = 0;
+  const ctx = page(async command => {
+    if (command.includes('boot_time=')) return result('boot-a\t1\n0\t' + JSON.stringify(old) + '\n__ANCLI_TASKS_END__\n');
+    if (command.includes('nohup')) { launches++; return result(); }
+    return result('0\n\n__ANCLI_POLL_END__');
+  });
+  const element = () => ({ setAttribute() {}, appendChild() {} });
+  Object.assign(ctx, {
+    document: { createElement: element, getElementById: element },
+    getSortedTasks: () => [...ctx.taskTabs.values()], activeLogSource: 'all', uiLang: 'zh',
+    renderLogSources() {}, renderSettingsHistory() {}, renderTaskFeedback() {},
+    taskSourceInfo: () => ({ kind: 'module' }), taskReadableLabel: () => 'check',
+    formatTaskShortTime: () => '', sourceIconMarkup: () => '', esc: String,
+  });
+  vm.runInContext(script.slice(script.indexOf('function renderTaskTabs()'), script.indexOf('async function archiveAndCloseTask')), ctx);
+  await ctx.restoreTasks();
+  assert.equal(ctx.taskTabs.get(old.id).status, 'done');
+  const task = await ctx.runBackground('ancli check');
+  assert.equal(launches, 1);
+  assert.equal(task.status, 'done');
+});
