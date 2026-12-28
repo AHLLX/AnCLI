@@ -5554,7 +5554,11 @@ function showProxySnapshot(cfg) {
   return state;
 }
 
-async function autoDetectProxyOnWebOpen() {
+let lastNetworkSignature = '';
+let proxyWatchTimer = null;
+let proxyWatchBusy = false;
+
+async function autoDetectProxyOnWebOpen({ onlyIfChanged = false } = {}) {
   const generation = ++proxyGeneration;
   try {
     const result = await execCmd('ANCLI_PROXY_ONLY=1; . /data/local/tmp/ancli/bin/ancli_env.sh 2>/dev/null || exit 1; ' +
@@ -5564,14 +5568,63 @@ async function autoDetectProxyOnWebOpen() {
     const proxy_mode = parts[0] || '';
     const detected_proxy = parts[1] === '-' ? '' : (parts[1] || '');
     const vpn = parts[2] || 'unknown';
-    if (['system', 'manual', 'direct'].includes(proxy_mode)) showProxySnapshot({proxy_mode, detected_proxy, vpn});
+    if (!['system', 'manual', 'direct'].includes(proxy_mode)) return;
+    if (onlyIfChanged && lastProxyCheck && lastProxyCheck.mode === proxy_mode &&
+        lastProxyCheck.proxyUrl === detected_proxy && lastProxyCheck.vpn === vpn) {
+      return;
+    }
+    showProxySnapshot({proxy_mode, detected_proxy, vpn});
   } catch (_) { /* Regular status refresh remains available. */ }
 }
+
+async function checkNetworkSignature() {
+  if (proxyWatchBusy || document.hidden || (typeof busy !== 'undefined' && busy > 0) || proxyNetworkProbePromise) return;
+  proxyWatchBusy = true;
+  try {
+    const r = await execCmd("awk 'NR>2{gsub(/:/,\"\",$1);printf \"%s,\",$1}' /proc/net/dev 2>/dev/null; printf '|'; settings get global http_proxy 2>/dev/null | tr -d '\\r\\n'");
+    if (r.code !== 0) return;
+    const sig = (r.stdout || '').trim();
+    if (!sig) return;
+    if (!lastNetworkSignature) { lastNetworkSignature = sig; return; }
+    if (sig !== lastNetworkSignature) {
+      lastNetworkSignature = sig;
+      await autoDetectProxyOnWebOpen({ onlyIfChanged: true });
+    }
+  } catch (_) { /* ignore transient bridge errors */ }
+  finally { proxyWatchBusy = false; }
+}
+
+function startProxyWatcher() {
+  if (proxyWatchTimer || document.hidden) return;
+  proxyWatchTimer = setInterval(() => { void checkNetworkSignature(); }, 2500);
+}
+function stopProxyWatcher() {
+  if (proxyWatchTimer) { clearInterval(proxyWatchTimer); proxyWatchTimer = null; }
+}
+
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) ++proxyGeneration;
-  else void autoDetectProxyOnWebOpen();
+  if (document.hidden) {
+    ++proxyGeneration;
+    stopProxyWatcher();
+  } else {
+    lastNetworkSignature = '';
+    startProxyWatcher();
+    void autoDetectProxyOnWebOpen();
+  }
 });
-window.addEventListener('online', () => void autoDetectProxyOnWebOpen());
+window.addEventListener('focus', () => {
+  if (!document.hidden) void checkNetworkSignature();
+});
+window.addEventListener('online', () => {
+  lastNetworkSignature = '';
+  void autoDetectProxyOnWebOpen({ onlyIfChanged: true });
+});
+if (typeof navigator !== 'undefined' && navigator.connection && typeof navigator.connection.addEventListener === 'function') {
+  navigator.connection.addEventListener('change', () => {
+    if (!document.hidden) { lastNetworkSignature = ''; void autoDetectProxyOnWebOpen({ onlyIfChanged: true }); }
+  });
+}
+if (!document.hidden) startProxyWatcher();
 
 function renderProxyProbeResult(raw, mode, exitCode) {
   const text = strip(raw || '');

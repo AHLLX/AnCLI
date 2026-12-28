@@ -1,3 +1,7 @@
+## v1.2.688-beta (2026-12-29)
+
+- 优化从右上角控制中心/快捷设置直接开关系统 VPN 时的代理刷新体验：前台停留时监听 `focus` 与 `navigator.connection` `change` 事件，并每 `2.5s` 检查一次轻量的 `/proc/net/dev` 网卡列表与 `settings global http_proxy` 指纹（未变化时不调用 `dumpsys` 与 `curl`，切后台立即停止）；仅当实际模式、地址或 VPN 状态变化时才刷新徽章并后台验证。
+
 ## v1.2.687-beta (2026-12-29)
 
 - 修复 Android 系统 VPN（如 v2rayNG/Clash）连接时 `Active default network` 仍停留在底层 Wi-Fi 导致忽略 VPN `HttpProxy`（如 `127.0.0.1:10808`）的问题：`ancli_env.sh` 与 `install-network.sh` 现优先选用已连接 VPN 的有效 `HttpProxy`（优先匹配 `underlying` 含当前默认网络的 VPN），忽略 `[null]` 占位代理，断开后自动回落当前默认网络。

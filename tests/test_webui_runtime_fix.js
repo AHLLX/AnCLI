@@ -81,7 +81,7 @@ test('first proxy address is shown before validation and old results cannot over
   const ctx=vm.createContext({
     document:{hidden:false,addEventListener(){}},window:{addEventListener(){}},
     updateMainProxyBadge:(...args)=>states.push(args),updateProxyIpBadges(){},
-    setTimeout:fn=>timers.push(fn),execCmd:()=>new Promise(resolve=>{finish=resolve;}),
+    setTimeout:fn=>timers.push(fn),setInterval:()=>1,clearInterval(){},proxyNetworkProbePromise:null,busy:0,execCmd:()=>new Promise(resolve=>{finish=resolve;}),
   });
   vm.runInContext(script.slice(script.indexOf('let proxyGeneration ='),script.indexOf('function renderProxyProbeResult')),ctx);
   ctx.showProxySnapshot({proxy_mode:'system',detected_proxy:'localhost:8888'});
@@ -100,7 +100,7 @@ test('background proxy check updates mode when config switched to direct',async(
   const ctx=vm.createContext({
     document:{hidden:false,addEventListener(){}},window:{addEventListener(){}},
     updateMainProxyBadge:(...args)=>states.push(args),updateProxyIpBadges(){},
-    setTimeout:fn=>timers.push(fn),execCmd:()=>new Promise(resolve=>{finish=resolve;}),
+    setTimeout:fn=>timers.push(fn),setInterval:()=>1,clearInterval(){},proxyNetworkProbePromise:null,busy:0,execCmd:()=>new Promise(resolve=>{finish=resolve;}),
   });
   vm.runInContext(script.slice(script.indexOf('let proxyGeneration ='),script.indexOf('function renderProxyProbeResult')),ctx);
   const state=ctx.showProxySnapshot({proxy_mode:'system',detected_proxy:'192.168.1.50:8080'});
@@ -117,12 +117,36 @@ test('autoDetectProxyOnWebOpen forwards VPN state for pure-TUN VPN without HTTP 
   const ctx=vm.createContext({
     document:{hidden:false,addEventListener(){}},window:{addEventListener(){}},
     updateMainProxyBadge:(...args)=>states.push(args),updateProxyIpBadges(){},
-    setTimeout:()=>{},
+    setTimeout:()=>{},setInterval:()=>1,clearInterval(){},proxyNetworkProbePromise:null,busy:0,lastProxyCheck:null,
     execCmd:async()=>({code:0,stdout:'system - connected\n'}),
   });
   vm.runInContext(script.slice(script.indexOf('let proxyGeneration ='),script.indexOf('function renderProxyProbeResult')),ctx);
   await ctx.autoDetectProxyOnWebOpen();
   assert.deepEqual(states.at(-1),['','system','connected',null]);
+});
+
+test('checkNetworkSignature triggers proxy refresh only when interfaces or global proxy change',async()=>{
+  const calls=[], states=[];
+  let sig='lo,wlan0,|null';
+  const ctx=vm.createContext({
+    document:{hidden:false,addEventListener(){}},window:{addEventListener(){}},
+    updateMainProxyBadge:(...args)=>states.push(args),updateProxyIpBadges(){},
+    setTimeout:()=>{},setInterval:()=>1,clearInterval(){},proxyNetworkProbePromise:null,busy:0,lastProxyCheck:null,
+    execCmd:async cmd=>{
+      calls.push(cmd);
+      if(cmd.includes('/proc/net/dev'))return {code:0,stdout:sig+'\n'};
+      return {code:0,stdout:'system 127.0.0.1:10808 connected\n'};
+    },
+  });
+  vm.runInContext(script.slice(script.indexOf('let proxyGeneration ='),script.indexOf('function renderProxyProbeResult')),ctx);
+  await ctx.checkNetworkSignature(); // seed baseline
+  assert.equal(calls.length,1);
+  await ctx.checkNetworkSignature(); // unchanged -> no dumpsys
+  assert.equal(calls.length,2);
+  sig='lo,wlan0,tun0,|null'; // VPN toggled on via Control Center
+  await ctx.checkNetworkSignature();
+  assert.equal(calls.length,4);
+  assert.deepEqual(states.at(-1),['127.0.0.1:10808','system','connected',null]);
 });
 
 test('channel toggle updates immediately, coalesces rapid saves, and ignores stale config reads',async()=>{
