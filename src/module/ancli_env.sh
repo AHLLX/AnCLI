@@ -227,8 +227,10 @@ elif [ "$ANCLI_PROXY_MODE" != "direct" ]; then
     PROXY_HOST=""
     PROXY_PORT=""
     _proxy_probe_ok=0
-    # Android's explicit HTTP proxy setting and active Wi-Fi proxy are
-    # separate sources; neither identifies a VPN's upstream server.
+    ANCLI_VPN_STATE="unknown"
+    # Android's explicit HTTP proxy setting, active VPN proxy (e.g. v2rayNG/Clash
+    # where Active default network stays on the underlying Wi-Fi/cellular), and
+    # active physical network proxy are distinct sources.
     _proxy_setting=$(settings get global http_proxy 2>/dev/null | head -n 1 | tr -d '\r')
     case "$_proxy_setting" in
         ''|null|:0|0.0.0.0:0|*[!a-zA-Z0-9.:-]*|:*|*:|*:*:*) ;;
@@ -241,27 +243,52 @@ elif [ "$ANCLI_PROXY_MODE" != "direct" ]; then
     if [ -z "$PROXY_HOST" ]; then
         _dumpsys_probe=$(dumpsys connectivity 2>/dev/null | awk '
             { gsub(/\r/, "") }
-            /Active default network:/ { active = $NF; id = ""; seen = 1; next }
+            /Active default network:/ { active = $NF; id = ""; is_vpn = 0; under = ""; seen = 1; next }
             /NetworkAgentInfo|NetworkProviders/ { seen = 1 }
             /NetworkAgentInfo/ {
+                has_net = 1
                 id = $0
                 sub(/^.*network\{/, "", id)
                 sub(/\}.*/, "", id)
+                is_vpn = ($0 ~ /ni\{VPN CONNECTED/ || $0 ~ /Transports: (VPN([| \t]|$)|[A-Z_]+\|VPN([| \t]|$))/) ? 1 : 0
+                if (is_vpn) any_vpn = 1
+                under = ""
+                if (match($0, /underlying\{\[[^]]*\]\}/)) {
+                    under = substr($0, RSTART + 12, RLENGTH - 14)
+                }
             }
             /[Hh][Tt][Tt][Pp][Pp][Rr][Oo][Xx][Yy]:[[:space:]]*\[[^] ]+\]/ {
+                if ($0 ~ /[Hh][Tt][Tt][Pp][Pp][Rr][Oo][Xx][Yy]:[[:space:]]*\[null\]/) next
                 if (!first) first = $0
-                if (id ~ /^[0-9]+$/) proxies[id] = $0
+                if (id ~ /^[0-9]+$/) {
+                    proxies[id] = $0
+                    if (is_vpn) {
+                        if (!vpn_first) vpn_first = $0
+                        if (active ~ /^[0-9]+$/ && under != "") {
+                            n = split(under, uarr, /[, \t]+/)
+                            for (i = 1; i <= n; i++) if (uarr[i] == active) vpn_active = $0
+                        }
+                    }
+                }
             }
             END {
-                if (active == "" && first) print first
+                if (vpn_active != "") print vpn_active
+                else if (vpn_first != "") print vpn_first
+                else if (active == "" && first) print first
                 else if (active in proxies) print proxies[active]
+                if (any_vpn) print "__ANCLI_VPN_CONNECTED__"
+                else if (has_net) print "__ANCLI_VPN_NOT_DETECTED__"
                 if (seen) print "__ANCLI_CONN_SEEN__"
             }
         ')
         case "$_dumpsys_probe" in
             *__ANCLI_CONN_SEEN__*) _proxy_probe_ok=1 ;;
         esac
-        PROXY_INFO=$(printf '%s\n' "$_dumpsys_probe" | grep -v '^__ANCLI_CONN_SEEN__$' | head -n 1)
+        case "$_dumpsys_probe" in
+            *__ANCLI_VPN_CONNECTED__*) ANCLI_VPN_STATE="connected" ;;
+            *__ANCLI_VPN_NOT_DETECTED__*) ANCLI_VPN_STATE="not_detected" ;;
+        esac
+        PROXY_INFO=$(printf '%s\n' "$_dumpsys_probe" | grep -v '^__ANCLI_' | head -n 1)
         if [ -n "$PROXY_INFO" ]; then
             PROXY_HOST=$(printf '%s\n' "$PROXY_INFO" | sed -n 's/.*[Hh][Tt][Tt][Pp][Pp][Rr][Oo][Xx][Yy]:[[:space:]]*\[\([^] ]*\)\].*/\1/p')
             PROXY_PORT=$(printf '%s\n' "$PROXY_INFO" | sed -ne 's/.*[Hh][Tt][Tt][Pp][Pp][Rr][Oo][Xx][Yy]:[[:space:]]*\[[^]]*\][[:space:]]*\([0-9]*\).*/\1/p')

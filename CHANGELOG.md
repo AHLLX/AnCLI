@@ -1,3 +1,8 @@
+## v1.2.687-beta (2026-12-29)
+
+- 修复 Android 系统 VPN（如 v2rayNG/Clash）连接时 `Active default network` 仍停留在底层 Wi-Fi 导致忽略 VPN `HttpProxy`（如 `127.0.0.1:10808`）的问题：`ancli_env.sh` 与 `install-network.sh` 现优先选用已连接 VPN 的有效 `HttpProxy`（优先匹配 `underlying` 含当前默认网络的 VPN），忽略 `[null]` 占位代理，断开后自动回落当前默认网络。
+- `ancli_env.sh` 在同一次 `dumpsys` 中同步导出 `ANCLI_VPN_STATE`，WebUI 切回或刷新页面时纯 TUN 模式系统 VPN 也可直接显示「VPN 已连接」。
+
 ## v1.2.686-beta (2026-12-29)
 
 - 修复 WebUI 内点击「下载并安装」后仍等待物理音量键确认导致自动安装超时的问题：WebUI 调用 `ksud module install` 前写入 5 分钟有效且绑定 `versionCode` 的一次性标记 `/data/local/tmp/ancli/.webui_upgrade`，`customize.sh` 读取后立即销毁并自动走安全“保留数据并修补”路径（手动在管理器中刷入仍保留原有音量键交互）。

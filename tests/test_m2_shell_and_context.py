@@ -660,8 +660,52 @@ def test_m2_shell_invariants_service_ancli_env_dsh_network_uninstall(tmp_path):
     assert r_crlf.returncode == 0, r_crlf.stderr
     assert r_crlf.stdout.strip() == "http://192.168.1.60:9090|http://192.168.1.60:9090"
 
-    # install-network.sh must follow Active default network and drop stale inherited env vars.
+    # Connected VPN with HttpProxy (e.g. v2rayNG on Pad) must take priority over underlying Wi-Fi proxy.
+    (sys_fakebin / "dumpsys").write_text(
+        "#!/bin/sh\n"
+        "echo 'Active default network: 100'\n"
+        "echo '  NetworkAgentInfo{network{100} ni{WIFI CONNECTED} lp{{InterfaceName: wlan0 HttpProxy: [192.168.1.244] 10810 xl=}} nc{[ Transports: WIFI Capabilities: INTERNET&NOT_VPN UnderlyingNetworks: Null]}}'\n"
+        "echo '  NetworkAgentInfo{network{102} ni{VPN CONNECTED extra: VPN:com.v2ray.ang} underlying{[100]} lp{{InterfaceName: tun0 HttpProxy: [127.0.0.1] 10808}} nc{[ Transports: WIFI|VPN UnderlyingNetworks: [100]]}}'\n",
+        encoding="utf-8", newline="\n",
+    )
+    r_vpn_env = run_bash(
+        f'ANCLI_PROXY_ONLY=1; . "{posix(patched_sys_env)}"; printf "%s|%s|%s" "${{https_proxy:-}}" "${{npm_config_https_proxy:-}}" "${{ANCLI_VPN_STATE:-}}"',
+        sys_env,
+    )
+    assert r_vpn_env.returncode == 0, r_vpn_env.stderr
+    assert r_vpn_env.stdout.strip() == "http://127.0.0.1:10808|http://127.0.0.1:10808|connected"
+
+    # Pure-TUN VPN without HttpProxy must still report ANCLI_VPN_STATE=connected.
+    (sys_fakebin / "dumpsys").write_text(
+        "#!/bin/sh\n"
+        "echo 'Active default network: 100'\n"
+        "echo '  NetworkAgentInfo{network{100} ni{WIFI CONNECTED} lp{{InterfaceName: wlan0}} nc{[ Transports: WIFI Capabilities: INTERNET&NOT_VPN ]}}'\n"
+        "echo '  NetworkAgentInfo{network{102} ni{VPN CONNECTED extra: VPN:com.example.tun} underlying{[100]} lp{{InterfaceName: tun0 HttpProxy: [null] 0}} nc{[ Transports: WIFI|VPN ]}}'\n",
+        encoding="utf-8", newline="\n",
+    )
+    r_tun = run_bash(
+        f'ANCLI_PROXY_ONLY=1; . "{posix(patched_sys_env)}"; printf "%s|%s" "${{https_proxy:-}}" "${{ANCLI_VPN_STATE:-}}"',
+        sys_env,
+    )
+    assert r_tun.returncode == 0, r_tun.stderr
+    assert r_tun.stdout.strip() == "|connected"
+
+    # install-network.sh must follow Active default network (and connected VPN HttpProxy) and drop stale inherited env vars.
     net_helper_sys = posix(ROOT / "src/module/install-network.sh")
+    (sys_fakebin / "dumpsys").write_text(
+        "#!/bin/sh\n"
+        "echo 'Active default network: 100'\n"
+        "echo '  NetworkAgentInfo{network{100} ni{WIFI CONNECTED} lp{{InterfaceName: wlan0 HttpProxy: [192.168.1.244] 10810 xl=}} nc{[ Transports: WIFI Capabilities: INTERNET&NOT_VPN ]}}'\n"
+        "echo '  NetworkAgentInfo{network{102} ni{VPN CONNECTED extra: VPN:com.v2ray.ang} underlying{[100]} lp{{InterfaceName: tun0 HttpProxy: [127.0.0.1] 10808}} nc{[ Transports: WIFI|VPN ]}}'\n",
+        encoding="utf-8", newline="\n",
+    )
+    r_vpn_inet = run_bash(
+        f'. "{net_helper_sys}"; ANCLI_SKIP_PROXY_CONNECTIVITY_TEST=1 ancli_install_network system ""; '
+        'printf "%s|%s" "${https_proxy:-}" "${npm_config_https_proxy:-}"',
+        sys_env,
+    )
+    assert r_vpn_inet.returncode == 0, r_vpn_inet.stderr
+    assert r_vpn_inet.stdout.strip().splitlines()[-1] == "http://127.0.0.1:10808|http://127.0.0.1:10808"
     for network, expected in [('119', 'http://192.168.1.60:9090'), ('120', ''), ('none', '')]:
         (sys_fakebin / "dumpsys").write_text(
             "#!/bin/sh\n"

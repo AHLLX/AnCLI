@@ -105,11 +105,24 @@ test('background proxy check updates mode when config switched to direct',async(
   vm.runInContext(script.slice(script.indexOf('let proxyGeneration ='),script.indexOf('function renderProxyProbeResult')),ctx);
   const state=ctx.showProxySnapshot({proxy_mode:'system',detected_proxy:'192.168.1.50:8080'});
   const pending=timers.shift()();
-  finish({code:0,stdout:'mode=direct\naddress=\n'});
+  finish({code:0,stdout:'mode=direct\naddress=\nvpn=not_detected\n'});
   await pending;
   assert.equal(state.mode,'direct');
   assert.equal(state.proxyUrl,'');
-  assert.deepEqual(states.at(-1),['','direct','unknown',null]);
+  assert.deepEqual(states.at(-1),['','direct','not_detected',null]);
+});
+
+test('autoDetectProxyOnWebOpen forwards VPN state for pure-TUN VPN without HTTP proxy',async()=>{
+  const states=[];
+  const ctx=vm.createContext({
+    document:{hidden:false,addEventListener(){}},window:{addEventListener(){}},
+    updateMainProxyBadge:(...args)=>states.push(args),updateProxyIpBadges(){},
+    setTimeout:()=>{},
+    execCmd:async()=>({code:0,stdout:'system - connected\n'}),
+  });
+  vm.runInContext(script.slice(script.indexOf('let proxyGeneration ='),script.indexOf('function renderProxyProbeResult')),ctx);
+  await ctx.autoDetectProxyOnWebOpen();
+  assert.deepEqual(states.at(-1),['','system','connected',null]);
 });
 
 test('channel toggle updates immediately, coalesces rapid saves, and ignores stale config reads',async()=>{

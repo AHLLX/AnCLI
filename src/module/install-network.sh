@@ -25,19 +25,36 @@ ancli_install_network() {
             if [ -z "$_ancli_candidate" ]; then
                 _ancli_dumpsys=$(dumpsys connectivity 2>/dev/null | awk '
                     { gsub(/\r/, "") }
-                    /Active default network:/ { active = $NF; id = ""; seen = 1; next }
+                    /Active default network:/ { active = $NF; id = ""; is_vpn = 0; under = ""; seen = 1; next }
                     /NetworkAgentInfo|NetworkProviders/ { seen = 1 }
                     /NetworkAgentInfo/ {
                         id = $0
                         sub(/^.*network\{/, "", id)
                         sub(/\}.*/, "", id)
+                        is_vpn = ($0 ~ /ni\{VPN CONNECTED/ || $0 ~ /Transports: (VPN([| \t]|$)|[A-Z_]+\|VPN([| \t]|$))/) ? 1 : 0
+                        under = ""
+                        if (match($0, /underlying\{\[[^]]*\]\}/)) {
+                            under = substr($0, RSTART + 12, RLENGTH - 14)
+                        }
                     }
                     /[Hh][Tt][Tt][Pp][Pp][Rr][Oo][Xx][Yy]:[[:space:]]*\[[^] ]+\]/ {
+                        if ($0 ~ /[Hh][Tt][Tt][Pp][Pp][Rr][Oo][Xx][Yy]:[[:space:]]*\[null\]/) next
                         if (!first) first = $0
-                        if (id ~ /^[0-9]+$/) proxies[id] = $0
+                        if (id ~ /^[0-9]+$/) {
+                            proxies[id] = $0
+                            if (is_vpn) {
+                                if (!vpn_first) vpn_first = $0
+                                if (active ~ /^[0-9]+$/ && under != "") {
+                                    n = split(under, uarr, /[, \t]+/)
+                                    for (i = 1; i <= n; i++) if (uarr[i] == active) vpn_active = $0
+                                }
+                            }
+                        }
                     }
                     END {
-                        if (active == "" && first) print first
+                        if (vpn_active != "") print vpn_active
+                        else if (vpn_first != "") print vpn_first
+                        else if (active == "" && first) print first
                         else if (active in proxies) print proxies[active]
                         if (seen) print "__ANCLI_CONN_SEEN__"
                     }

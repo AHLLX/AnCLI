@@ -5523,8 +5523,9 @@ let proxyGeneration = 0;
 function showProxySnapshot(cfg) {
   const mode = cfg.proxy_mode || 'system';
   const address = mode === 'direct' ? '' : (cfg.detected_proxy || '').replace(/^.*@/, '');
+  const vpn = ['connected', 'not_detected', 'unknown'].includes(cfg.vpn) ? cfg.vpn : 'unknown';
   const generation = ++proxyGeneration;
-  const state = { mode, proxyUrl: address, vpn: 'unknown', proxyOk: null, fullProbe: false, checkedAt: Date.now() };
+  const state = { mode, proxyUrl: address, vpn, proxyOk: null, fullProbe: false, checkedAt: Date.now() };
   lastProxyCheck = state;
   updateMainProxyBadge(address, mode, state.vpn, null);
   updateProxyIpBadges(address, mode);
@@ -5534,13 +5535,15 @@ function showProxySnapshot(cfg) {
       try {
         const result = await execCmd('ANCLI_PROXY_ONLY=1; . /data/local/tmp/ancli/bin/ancli_env.sh 2>/dev/null || exit 1; ' +
           'p="${https_proxy##*@}"; p="${p#*://}"; p="${p%/}"; ' +
-          'printf "mode=%s\\naddress=%s\\n" "$ANCLI_PROXY_MODE" "$p"; [ -n "$https_proxy" ] || exit 0; ' +
+          'printf "mode=%s\\naddress=%s\\nvpn=%s\\n" "$ANCLI_PROXY_MODE" "$p" "${ANCLI_VPN_STATE:-unknown}"; [ -n "$https_proxy" ] || exit 0; ' +
           'curl -fsSI --connect-timeout 2 --max-time 3 --proxy "$https_proxy" https://github.com/ -o /dev/null 2>/dev/null');
         if (generation !== proxyGeneration || lastProxyCheck !== state) return;
         const match = result.stdout.match(/^address=([^\r\n]*)/m);
         if (!match) return;
         const modeMatch = result.stdout.match(/^mode=(system|manual|direct)\r?$/m);
         if (modeMatch) state.mode = modeMatch[1];
+        const vpnMatch = result.stdout.match(/^vpn=(connected|not_detected|unknown)\r?$/m);
+        if (vpnMatch) state.vpn = vpnMatch[1];
         state.proxyUrl = state.mode === 'direct' ? '' : match[1];
         state.proxyOk = state.proxyUrl ? result.code === 0 : null;
         updateMainProxyBadge(state.proxyUrl, state.mode, state.vpn, state.proxyOk);
@@ -5555,10 +5558,13 @@ async function autoDetectProxyOnWebOpen() {
   const generation = ++proxyGeneration;
   try {
     const result = await execCmd('ANCLI_PROXY_ONLY=1; . /data/local/tmp/ancli/bin/ancli_env.sh 2>/dev/null || exit 1; ' +
-      'p="${https_proxy##*@}"; p="${p#*://}"; printf "%s %s\\n" "$ANCLI_PROXY_MODE" "${p%/}"');
+      'p="${https_proxy##*@}"; p="${p#*://}"; p="${p%/}"; printf "%s %s %s\\n" "$ANCLI_PROXY_MODE" "${p:--}" "${ANCLI_VPN_STATE:-unknown}"');
     if (generation !== proxyGeneration || result.code !== 0) return;
-    const [proxy_mode, detected_proxy] = result.stdout.trim().split(/\s+/);
-    if (['system', 'manual', 'direct'].includes(proxy_mode)) showProxySnapshot({proxy_mode, detected_proxy});
+    const parts = result.stdout.trim().split(/\s+/);
+    const proxy_mode = parts[0] || '';
+    const detected_proxy = parts[1] === '-' ? '' : (parts[1] || '');
+    const vpn = parts[2] || 'unknown';
+    if (['system', 'manual', 'direct'].includes(proxy_mode)) showProxySnapshot({proxy_mode, detected_proxy, vpn});
   } catch (_) { /* Regular status refresh remains available. */ }
 }
 document.addEventListener('visibilitychange', () => {
